@@ -6,7 +6,7 @@
 
 The web listener is published on `127.0.0.1:8080`; PostgreSQL and Ollama are not published to the host. For remote access, place the application behind an authenticated TLS reverse proxy, keep the database and model endpoints private, and use strong credentials. This release intentionally supports one player and one campaign per database.
 
-Set `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in `.env` to select the model service endpoint and model. The default Compose endpoint is the local `ollama` service. Pull the configured model with `docker compose exec ollama ollama pull <model>`. Model availability is not required for application startup, but player actions will fail visibly until Ollama is reachable.
+Set `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in `.env` to select the model service endpoint and model. The default Compose endpoint is the local `ollama` service, and the default model is `gemma4:e2b` ([Ollama library](https://ollama.com/library/gemma4:e2b)). Pull the configured model with `docker compose exec ollama ollama pull <model>`. Model availability is not required for application startup, but player actions will fail visibly until Ollama is reachable.
 
 Inspect startup and processing errors with `docker compose logs app`; database and Ollama logs are available by service name. PostgreSQL schema changes are applied at startup by Flyway. Do not run multiple application replicas: startup recovery requeues transient `PROCESSING` actions for this single-instance deployment.
 

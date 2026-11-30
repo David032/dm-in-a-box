@@ -35,7 +35,7 @@ campaign:
     password: ${APP_PASSWORD:}
   ollama:
     base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
-    model: ${OLLAMA_MODEL:qwen2.5:7b}
+    model: ${OLLAMA_MODEL:gemma4:e2b}
   worker:
     enabled: ${CAMPAIGN_WORKER_ENABLED:true}
     poll-delay: ${CAMPAIGN_WORKER_POLL_DELAY:1500}
