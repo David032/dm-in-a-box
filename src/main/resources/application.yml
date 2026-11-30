@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: dm-in-a-box
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/campaign}
+    username: ${DATABASE_USER:campaign}
+    password: ${DATABASE_PASSWORD:}
+  flyway:
+    enabled: true
+  thymeleaf:
+    cache: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+campaign:
+  auth:
+    username: ${APP_USERNAME:player}
+    password: ${APP_PASSWORD:}
+  ollama:
+    base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+    model: ${OLLAMA_MODEL:qwen2.5:7b}
+  worker:
+    enabled: ${CAMPAIGN_WORKER_ENABLED:true}
+    poll-delay: ${CAMPAIGN_WORKER_POLL_DELAY:1500}
