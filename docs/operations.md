@@ -8,6 +8,8 @@ The web listener is published on `127.0.0.1:8080`; PostgreSQL and Ollama are not
 
 Set `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in `.env` to select the model service endpoint and model. The default Compose endpoint is the local `ollama` service, and the default model is `gemma4:e2b` ([Ollama library](https://ollama.com/library/gemma4:e2b)). Pull the configured model with `docker compose exec ollama ollama pull <model>`. Model availability is not required for application startup, but player actions will fail visibly until Ollama is reachable.
 
+The Spring AI Ollama client uses `OLLAMA_CONNECT_TIMEOUT` (default `5s`) and `OLLAMA_READ_TIMEOUT` (default `5m`). These are Spring Boot HTTP client timeouts. Transient model requests have one automatic retry; the action remains retryable through the forum if it still fails. Set `DM_AI_LOGGING_ENABLED=true` to enable the DM metadata advisor at INFO level; it records request duration and failure class, not prompts, responses, memories, or tool payloads. It is disabled by default. Spring AI's retry loggers are disabled because their exception traces can contain model-service response bodies. Do not enable those loggers, verbose Spring AI logging, or HTTP wire logging in production: they may expose campaign data.
+
 Inspect startup and processing errors with `docker compose logs app`; database and Ollama logs are available by service name. PostgreSQL schema changes are applied at startup by Flyway. Do not run multiple application replicas: startup recovery requeues transient `PROCESSING` actions for this single-instance deployment.
 
 ## Backup
@@ -43,6 +45,16 @@ Never use `docker compose down -v` unless you intend to delete the database and 
 Every accepted post is durable and ordered. A failed action remains visible and blocks later actions. After resolving the reported local issue, use **Retry this action** on that post. Retrying preserves its journaled dice and rules results. The application also requeues actions left `PROCESSING` by an application restart; completed campaign effects and the final reply are committed in one database transaction, so recovery cannot apply a committed turn twice.
 
 If a post remains failed, check application logs, confirm the Ollama service and selected model are reachable, and retry. A correction is also an ordered action and appears in the correction audit only after it has completed. Back up the database before manual database repair. Restoring a backup intentionally discards later posts and state changes.
+
+The DM reconstructs recent conversation from completed earlier player posts in this campaign. It takes at most eight turns, in sequence order, with at most 2,000 characters per message and 8,000 characters in total; older turns are omitted when the budget is exhausted. The durable forum history is not changed. Pending and failed posts, tool journal entries, and later actions are excluded. Both player and DM text are treated as untrusted context.
+
+The Spring AI tool loop exposes only bounded dice and local rules search. It allows up to four calls of each and six model rounds per action. Model decisions are saved privately before tool execution; retries replay them and reuse journaled outcomes. An unfinished action with a dice result produced by the pre-migration client cannot safely be replayed by the new tool loop: it fails visibly. To finish it, back up the database, run the previous application version, retry and complete that action, then upgrade again. Do not delete its journal or reroll it.
+
+The existing campaign facts are not a replacement for the world-continuity design in #12 and #13. Provenance-aware long-term memory and DM-only world secrets are not yet implemented. Generated data is not written to a human-authored world repository. Model output may disclose any information included in its prompt; do not put secrets in campaign facts.
+
+CI runs the PostgreSQL integration suite separately from a real Ollama job. The latter starts `ollama/ollama:0.40.16`, downloads `gemma4:e2b`, and has a 45-minute job timeout and a ten-minute model read timeout. It requires sufficient disk and memory for the model. The real-model test requires an actual rules lookup, a journaled dice call, a valid structured response, and a completed action; nondeterministic failure is reported rather than skipped. A passing run demonstrates that one check succeeded, not that every generated turn is reliable.
+
+On 2026-12-01, [CI playtest 46659543418](https://github.com/David032/dm-in-a-box/actions/runs/46659543418) completed an attack turn with the default model, invoking both tools and returning parseable structured output. This single synthetic turn did not establish general model reliability or assess narrative quality. A model may omit a needed tool or return invalid JSON; the latter fails the action visibly. The model tag is not pinned to a digest and its behavior or resource requirements can change.
 
 ## Scope and limitations
 

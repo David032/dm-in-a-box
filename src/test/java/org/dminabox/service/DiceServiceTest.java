@@ -7,7 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -26,7 +26,7 @@ class DiceServiceTest {
     @BeforeEach
     void setUp() {
         journal = Mockito.mock(ActionJournal.class);
-        dice = new DiceService(journal, new ObjectMapper());
+        dice = new DiceService(journal, new JsonMapper());
         Mockito.when(journal.findResult(any(UUID.class), anyString()))
                 .thenAnswer(invocation -> Optional.ofNullable(saved.get(invocation.getArgument(1))));
         Mockito.when(journal.recordOnce(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
@@ -41,8 +41,9 @@ class DiceServiceTest {
 
         assertEquals(first, recovered);
         assertTrue(first.total() >= 4 && first.total() <= 23);
-        verify(journal).recordOnce(actionId, "roll:0", "DICE_ROLL", "1d20+3",
-                saved.get("roll:0"));
+        verify(journal).recordOnce(Mockito.eq(actionId), Mockito.eq("roll:0"), Mockito.eq("DICE_ROLL"),
+                Mockito.argThat(request -> request.contains("\"formula\":\"1d20+3\"")
+                        && request.contains("\"reason\":\"attack\"")), Mockito.eq(saved.get("roll:0")));
     }
 
     @Test

@@ -12,6 +12,17 @@ spring:
   jackson:
     deserialization:
       fail-on-unknown-properties: true
+  ai:
+    retry:
+      max-attempts: 1
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        model: ${OLLAMA_MODEL:gemma4:e2b}
+  http:
+    clients:
+      connect-timeout: ${OLLAMA_CONNECT_TIMEOUT:5s}
+      read-timeout: ${OLLAMA_READ_TIMEOUT:5m}
 
 server:
   port: ${PORT:8080}
@@ -29,13 +40,18 @@ management:
       probes:
         enabled: true
 
+logging:
+  level:
+    org.springframework.ai.retry.RetryUtils: "OFF"
+    org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration: "OFF"
+
 campaign:
   auth:
     username: ${APP_USERNAME:player}
     password: ${APP_PASSWORD:}
-  ollama:
-    base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
-    model: ${OLLAMA_MODEL:gemma4:e2b}
+  ai:
+    logging:
+      enabled: ${DM_AI_LOGGING_ENABLED:false}
   worker:
     enabled: ${CAMPAIGN_WORKER_ENABLED:true}
     poll-delay: ${CAMPAIGN_WORKER_POLL_DELAY:1500}
