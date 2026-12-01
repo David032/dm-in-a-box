@@ -42,8 +42,8 @@ management:
 
 logging:
   level:
-    org.springframework.ai.retry.RetryUtils: OFF
-    org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration: OFF
+    org.springframework.ai.retry.RetryUtils: "OFF"
+    org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration: "OFF"
 
 campaign:
   auth:
