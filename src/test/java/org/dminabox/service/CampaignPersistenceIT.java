@@ -18,7 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -34,8 +34,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = "campaign.worker.enabled=false")
 class CampaignPersistenceIT {
     @Container
-    private static final PostgreSQLContainer<?> DATABASE =
-            new PostgreSQLContainer<>("postgres:17-alpine");
+    private static final PostgreSQLContainer DATABASE =
+            new PostgreSQLContainer("postgres:17-alpine");
 
     @Autowired
     private CampaignService campaigns;
