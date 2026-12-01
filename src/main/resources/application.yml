@@ -38,6 +38,10 @@ management:
       probes:
         enabled: true
 
+logging:
+  level:
+    org.springframework.ai.retry.RetryUtils: OFF
+
 campaign:
   auth:
     username: ${APP_USERNAME:player}

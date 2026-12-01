@@ -22,6 +22,7 @@ import org.dminabox.model.CampaignView;
 import org.dminabox.model.ToolOutcome;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -68,7 +69,7 @@ class OllamaDungeonMasterTest {
             return savedSteps.get(key);
         });
         when(rules.search(anyString(), anyInt())).thenReturn(List.of());
-        dm = new OllamaDungeonMaster(ChatClient.builder(model), new ModelMetadataAdvisor(false), mapper,
+        dm = new OllamaDungeonMaster(ChatClient.builder(model), new ModelMetadataAdvisor(false), "test", mapper,
                 campaigns, rules, journal, new DiceService(journal, mapper), steps);
     }
 
@@ -90,7 +91,10 @@ class OllamaDungeonMasterTest {
         assertEquals(roll, entries.get("tool:0:0").result());
         assertEquals(1, entries.values().stream().filter(entry -> entry.toolType().equals("DICE_ROLL")).count());
         verify(rules, times(1)).search("attack", 5);
-        verify(model, times(4)).call(any(Prompt.class));
+        var prompts = ArgumentCaptor.forClass(Prompt.class);
+        verify(model, times(4)).call(prompts.capture());
+        assertEquals(List.of("test", "test", "test", "test"), prompts.getAllValues().stream()
+                .map(prompt -> prompt.getOptions().getModel()).toList());
     }
 
     @Test
