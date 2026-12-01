@@ -119,6 +119,29 @@ class CampaignPersistenceIT {
     }
 
     @Test
+    void recentHistoryIsReconstructedFromCompletedPostsAfterRetryAndRecovery() {
+        campaigns.createCampaign("Test campaign", "Ada", "Human", "Fighter", 10);
+        UUID completed = campaigns.submitPlayerAction("history-first", "I open the door.");
+        campaigns.claimNext().orElseThrow();
+        campaigns.completePlayerAction(completed, new DmResolution("The door opens.", List.of()));
+        UUID current = campaigns.submitPlayerAction("history-current", "I enter the room.");
+        ActionRecord claimed = campaigns.claimNext().orElseThrow();
+        campaigns.failAction(current, "Temporary failure.");
+        campaigns.retryAction(current);
+        campaigns.claimNext().orElseThrow();
+        campaigns.recoverInterruptedActions();
+        ActionRecord recovered = campaigns.claimNext().orElseThrow();
+
+        var history = RecentCampaignHistory.select(campaigns.getCampaignView().posts(), recovered.sequence());
+        assertEquals(claimed.sequence(), recovered.sequence());
+        assertEquals(new RecentCampaignHistory.HistoryMessage("player", "I open the door."),
+                history.get(history.size() - 2));
+        assertEquals(new RecentCampaignHistory.HistoryMessage("dm", "The door opens."),
+                history.get(history.size() - 1));
+        assertFalse(history.stream().anyMatch(message -> message.content().equals("I enter the room.")));
+    }
+
+    @Test
     void forumRequiresAuthenticationAndCsrfAndAcceptsIdempotentPosts() throws Exception {
         mockMvc.perform(get("/status")).andExpect(status().is3xxRedirection());
 
