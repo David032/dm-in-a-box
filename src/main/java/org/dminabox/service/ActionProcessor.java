@@ -60,11 +60,21 @@ public class ActionProcessor {
             LOGGER.error("Campaign action {} failed during processing ({}).",
                     action.id(), exception.getClass().getSimpleName());
             try {
-                campaigns.failAction(action.id(), "The DM could not complete this action. Check the local application logs, then retry.");
+                campaigns.failAction(action.id(), failureMessage(exception));
             } catch (RuntimeException persistenceFailure) {
                 LOGGER.error("Could not persist failure state for action {} ({}).",
                         action.id(), persistenceFailure.getClass().getSimpleName());
             }
         }
     }
-}
+
+    static String failureMessage(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            String message = cause.getMessage();
+            if (message != null && message.toLowerCase(java.util.Locale.ROOT).contains("model")
+                    && (message.contains("not found") || message.contains("404"))) {
+                return "The configured language model is not available in Ollama. Pull it (docker compose up ollama-pull, or ollama pull <OLLAMA_MODEL>), then retry.";
+            }
+        }
+        return "The DM could not complete this action. Check the local application logs, then retry.";
+    }}

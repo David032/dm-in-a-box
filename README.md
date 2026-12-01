@@ -9,11 +9,10 @@ A self-hosted, private forum for one player and one AI Dungeon Master. The appli
 3. Start the services:
 
    ```sh
-   docker compose up --build -d
-   docker compose exec ollama ollama pull gemma4:e2b
+   docker compose up --build -d
    ```
 
-   The default model is `gemma4:e2b` from the [Ollama Gemma 4 library](https://ollama.com/library/gemma4:e2b). Change `OLLAMA_MODEL` in `.env` and the pull command together to use another Ollama-compatible model.
+   The default model is `gemma4:e2b` from the [Ollama Gemma 4 library](https://ollama.com/library/gemma4:e2b). The one-shot `ollama-pull` Compose service downloads `OLLAMA_MODEL` automatically and the app starts only after it succeeds, so the first `up` can take several minutes. Change `OLLAMA_MODEL` in `.env` to use another Ollama-compatible model. If you point `OLLAMA_BASE_URL` at an external Ollama, pull the model there yourself.
 4. Open [http://localhost:8080](http://localhost:8080), sign in with `APP_USERNAME` and `APP_PASSWORD`, and follow the character setup form.
 
 The web port is bound to loopback only. The Ollama model download may require several gigabytes of disk space. The first action is processed after the configured model is available. If model service startup or a request fails, the action is marked failed in the forum and can be retried after service is restored.
