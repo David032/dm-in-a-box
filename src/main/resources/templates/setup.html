@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Create your solo campaign</title>
+    <style>
+        body { max-width: 720px; margin: auto; padding: 2rem; font: 1rem/1.5 system-ui, sans-serif; }
+        input, button { box-sizing: border-box; display: block; margin: .4rem 0 1rem; padding: .6rem; width: 100%; }
+        small, [role="alert"] { color: #b42318; }
+    </style>
+</head>
+<body>
+<main class="container">
+    <h1>Start a solo campaign</h1>
+    <p>Set up your level-one character. Your campaign stays private to this installation.</p>
+    <p th:if="${error}" th:text="${error}" role="alert"></p>
+    <form th:action="@{/setup}" th:object="${form}" method="post">
+        <label>Campaign name
+            <input th:field="*{campaignName}" maxlength="100" required>
+        </label>
+        <small th:if="${#fields.hasErrors('campaignName')}" th:errors="*{campaignName}"></small>
+        <label>Character name
+            <input th:field="*{characterName}" maxlength="100" required>
+        </label>
+        <small th:if="${#fields.hasErrors('characterName')}" th:errors="*{characterName}"></small>
+        <label>Species
+            <input th:field="*{species}" maxlength="80" placeholder="Human, Elf, Dwarf..." required>
+        </label>
+        <small th:if="${#fields.hasErrors('species')}" th:errors="*{species}"></small>
+        <label>Class
+            <input th:field="*{className}" maxlength="80" placeholder="Fighter, Wizard, Rogue..." required>
+        </label>
+        <small th:if="${#fields.hasErrors('className')}" th:errors="*{className}"></small>
+        <label>Starting hit points
+            <input th:field="*{hitPoints}" type="number" min="1" max="1000" required>
+        </label>
+        <small th:if="${#fields.hasErrors('hitPoints')}" th:errors="*{hitPoints}"></small>
+        <button type="submit">Create campaign</button>
+    </form>
+</main>
+</body>
+</html>

@@ -1,0 +1,35 @@
+# DM in a Box
+
+A self-hosted, private forum for one player and one AI Dungeon Master. The application, campaign data, action queue, and rules corpus are independent of Minerva and stored locally.
+
+## Run locally
+
+1. Install Docker Desktop with Compose support.
+2. Copy `.env.example` to `.env`; set a unique `APP_PASSWORD` of at least 16 characters and a separate `DATABASE_PASSWORD`.
+3. Start the services:
+
+   ```sh
+   docker compose up --build -d
+   docker compose exec ollama ollama pull gemma4:e2b
+   ```
+
+   The default model is `gemma4:e2b` from the [Ollama Gemma 4 library](https://ollama.com/library/gemma4:e2b). Change `OLLAMA_MODEL` in `.env` and the pull command together to use another Ollama-compatible model.
+4. Open [http://localhost:8080](http://localhost:8080), sign in with `APP_USERNAME` and `APP_PASSWORD`, and follow the character setup form.
+
+The web port is bound to loopback only. The Ollama model download may require several gigabytes of disk space. The first action is processed after the configured model is available. If model service startup or a request fails, the action is marked failed in the forum and can be retried after service is restored.
+
+## What it does
+
+- One authenticated player, one campaign, one chronological forum, and a visible character sheet.
+- Ordered, idempotent player actions with pending, processing, completed, and failed states.
+- PostgreSQL-backed action recovery and journaled rules/dice outcomes; a completed action commits its narrative and game-state changes together.
+- Campaign-scoped Ollama context, bounded dice expressions, local SRD lookup, and an auditable player correction flow.
+- Polling updates action state without discarding text in open forms.
+
+This is a constrained first release, not a complete D&D rules engine. See [operations and recovery](docs/operations.md) and [SRD provenance and limitations](docs/srd.md).
+
+## Development
+
+Requires Java 21 and Maven 3.9+. Run unit tests with `mvn test`. PostgreSQL integration tests are tagged `*IT` and are intentionally run in CI only with `mvn -Pintegration verify`; they use Testcontainers.
+
+The runnable container is built from the repository root with `docker compose build`. All new Java APIs and services include Javadoc. The CI workflow runs unit tests and PostgreSQL integration tests in separate jobs.

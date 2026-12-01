@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${campaign.name} + ' - DM in a Box'">DM in a Box</title>
+    <style>
+        body { max-width: 1050px; margin: auto; padding: 1.5rem; }
+        .post { border-left: .25rem solid #73849a; padding-left: 1rem; margin: 1.5rem 0; }
+        .status { font-size: .85rem; text-transform: uppercase; }
+        .tools { font-size: .9rem; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; }
+        .error { color: #b42318; }
+        input, button, textarea, select { box-sizing: border-box; margin: .4rem 0 1rem; padding: .6rem; }
+        textarea, input { width: 100%; }
+        article { padding: .7rem; border: 1px solid #ccc; }
+        nav, nav ul { display: flex; justify-content: space-between; gap: 1rem; list-style: none; padding: 0; }
+    </style>
+</head>
+<body>
+<header>
+    <nav>
+        <ul><li><strong th:text="${campaign.name}">Campaign</strong></li></ul>
+        <ul>
+            <li><a href="#rules">Rules lookup</a></li>
+            <li><a href="#corrections">Correct state</a></li>
+            <li>
+                <form th:action="@{/logout}" method="post">
+                    <button class="secondary" type="submit">Sign out</button>
+                </form>
+            </li>
+        </ul>
+    </nav>
+</header>
+
+<main>
+    <p th:if="${error}" th:text="${error}" class="error" role="alert"></p>
+    <section>
+        <h2>Character</h2>
+        <div class="grid">
+            <p><strong>Name</strong><br><span th:text="${campaign.character.name}"></span></p>
+            <p><strong>Species / class</strong><br>
+                <span th:text="${campaign.character.species}"></span> /
+                <span th:text="${campaign.character.className}"></span></p>
+            <p><strong>Level</strong><br><span th:text="${campaign.character.level}"></span></p>
+            <p><strong>Hit points</strong><br>
+                <span data-hit-points th:text="${campaign.character.hitPoints}"></span> /
+                <span th:text="${campaign.character.maxHitPoints}"></span></p>
+            <p><strong>Encounter</strong><br><span data-encounter th:text="${campaign.encounterState}"></span></p>
+        </div>
+        <p><strong>Inventory:</strong>
+            <span data-inventory>
+            <span th:if="${#lists.isEmpty(campaign.character.inventory)}">Empty</span>
+            <span th:each="item,iter : ${campaign.character.inventory}">
+                <span th:text="${item}"></span><span th:if="${!iter.last}">, </span>
+            </span>
+            </span>
+        </p>
+        <details>
+            <summary>Campaign facts</summary>
+            <ul data-facts>
+                <li th:each="fact : ${campaign.facts.entrySet()}">
+                    <strong th:text="${fact.key}"></strong>: <span th:text="${fact.value}"></span>
+                </li>
+            </ul>
+        </details>
+    </section>
+
+    <section id="rules">
+        <h2>Local SRD rules lookup</h2>
+        <form th:action="@{/}" method="get">
+            <label for="q">Search rules
+                <input id="q" name="q" th:value="${ruleQuery}" maxlength="300"
+                       placeholder="e.g. opportunity attack or long rest">
+            </label>
+            <button type="submit">Search local rules</button>
+        </form>
+        <p th:if="${!#lists.isEmpty(ruleHits)}">Results are from the locally bundled SRD; references identify the source file and section.</p>
+        <article th:each="hit : ${ruleHits}">
+            <strong th:text="${hit.source + ' - ' + hit.heading}"></strong>
+            <p th:text="${hit.excerpt}"></p>
+        </article>
+        <p th:if="${ruleQuery != '' and #lists.isEmpty(ruleHits)}">No local passage matched that query.</p>
+    </section>
+
+    <section>
+        <h2>Campaign forum</h2>
+        <article class="post" th:each="post : ${campaign.posts}" th:attr="data-action-id=${post.actionId}">
+            <p><strong th:text="${post.author == 'PLAYER' ? 'You' : 'Dungeon Master'}"></strong>
+                <small th:text="${post.createdAt}"></small></p>
+            <p th:text="${post.content}"></p>
+            <p class="status" data-status th:text="${post.status}"></p>
+            <p data-response th:if="${post.response != null}" th:text="${post.response}"></p>
+            <p th:if="${post.failureMessage != null}" class="error">
+                Previous failure: <span th:text="${post.failureMessage}"></span>
+            </p>
+            <details class="tools" data-tools th:if="${!#lists.isEmpty(post.tools)}">
+                <summary>Dice and tool journal</summary>
+                <ul>
+                    <li th:each="entry : ${post.tools}">
+                        <strong th:text="${entry.toolType}"></strong>
+                        <span th:text="${entry.request}"></span>
+                        <pre th:text="${entry.result}"></pre>
+                    </li>
+                </ul>
+            </details>
+            <form th:if="${post.status == 'FAILED'}"
+                  th:action="@{/actions/{id}/retry(id=${post.actionId})}" method="post">
+                <button class="secondary" type="submit">Retry this action</button>
+            </form>
+        </article>
+        <form th:action="@{/actions}" method="post">
+            <input type="hidden" name="idempotencyKey" th:value="${actionKey}">
+            <label for="content">What do you do?</label>
+            <textarea id="content" name="content" maxlength="4000" rows="4" required></textarea>
+            <button type="submit">Post action</button>
+        </form>
+    </section>
+
+    <section id="corrections">
+        <h2>Correct campaign state</h2>
+        <p>Corrections are queued in order and recorded in the audit below.</p>
+        <form th:action="@{/corrections}" method="post">
+            <input type="hidden" name="idempotencyKey" th:value="${correctionKey}">
+            <label for="field">Field</label>
+            <select id="field" name="field" required>
+                <option value="hitPoints">Hit points</option>
+                <option value="inventory">Inventory (comma-separated)</option>
+                <option value="encounterState">Encounter state</option>
+            </select>
+            <label for="value">Correct value</label>
+            <input id="value" name="value" maxlength="500" required>
+            <label for="reason">Why should this be corrected?</label>
+            <input id="reason" name="reason" maxlength="500" required>
+            <button class="secondary" type="submit">Queue correction</button>
+        </form>
+        <details data-correction-audit>
+            <summary>Correction audit</summary>
+            <ul data-corrections>
+                <li th:each="correction : ${campaign.corrections}">
+                    #<span th:text="${correction.sequence}"></span>
+                    <span th:text="${correction.fieldName}"></span>:
+                    <code th:text="${correction.oldValue}"></code> to
+                    <code th:text="${correction.newValue}"></code>
+                    <span th:text="${correction.createdAt}"></span>
+                </li>
+            </ul>
+        </details>
+    </section>
+</main>
+<script>
+    async function refreshCampaignStatus() {
+        try {
+            const response = await fetch('/status', { headers: { Accept: 'application/json' } });
+            if (!response.ok) return;
+            const campaign = await response.json();
+            for (const post of campaign.posts) {
+                const card = document.querySelector(`[data-action-id="${post.actionId}"]`);
+                if (!card) continue;
+                card.querySelector('[data-status]').textContent = post.status;
+                let reply = card.querySelector('[data-response]');
+                if (post.response && !reply) {
+                    reply = document.createElement('p');
+                    reply.dataset.response = '';
+                    card.querySelector('[data-status]').after(reply);
+                }
+                if (reply) reply.textContent = post.response || '';
+                if (post.tools && post.tools.length && !card.querySelector('[data-tools]')) {
+                    const details = document.createElement('details');
+                    details.className = 'tools';
+                    details.dataset.tools = '';
+                    const summary = document.createElement('summary');
+                    summary.textContent = 'Dice and tool journal';
+                    const list = document.createElement('ul');
+                    for (const entry of post.tools) {
+                        const item = document.createElement('li');
+                        const type = document.createElement('strong');
+                        type.textContent = entry.toolType;
+                        const request = document.createElement('span');
+                        request.textContent = ` ${entry.request}`;
+                        const result = document.createElement('pre');
+                        result.textContent = entry.result;
+                        item.append(type, request, result);
+                        list.append(item);
+                    }
+                    details.append(summary, list);
+                    card.append(details);
+                }
+                if (post.failureMessage) {
+                    let failure = card.querySelector('[data-live-failure]');
+                    if (!failure) {
+                        failure = document.createElement('p');
+                        failure.className = 'error';
+                        failure.dataset.liveFailure = '';
+                        card.append(failure);
+                    }
+                    failure.textContent = `Failure: ${post.failureMessage}`;
+                }
+                if (post.status === 'FAILED' && !card.querySelector('[data-retry]')) {
+                    const form = document.createElement('form');
+                    form.method = 'post';
+                    form.action = `/actions/${post.actionId}/retry`;
+                    const token = document.querySelector('input[name="_csrf"]');
+                    if (token) {
+                        const hidden = document.createElement('input');
+                        hidden.type = 'hidden';
+                        hidden.name = '_csrf';
+                        hidden.value = token.value;
+                        form.append(hidden);
+                    }
+                    const button = document.createElement('button');
+                    button.className = 'secondary';
+                    button.type = 'submit';
+                    button.dataset.retry = '';
+                    button.textContent = 'Retry this action';
+                    form.append(button);
+                    card.append(form);
+                }
+            }
+            document.querySelector('[data-hit-points]').textContent = campaign.character.hitPoints;
+            document.querySelector('[data-encounter]').textContent = campaign.encounterState;
+            document.querySelector('[data-inventory]').textContent =
+                campaign.character.inventory.length ? campaign.character.inventory.join(', ') : 'Empty';
+            const factsList = document.querySelector('[data-facts]');
+            factsList.replaceChildren();
+            for (const [key, value] of Object.entries(campaign.facts)) {
+                const item = document.createElement('li');
+                const name = document.createElement('strong');
+                name.textContent = key;
+                item.append(name, document.createTextNode(`: ${value}`));
+                factsList.append(item);
+            }
+            const audit = document.querySelector('[data-correction-audit]');
+            const corrections = document.querySelector('[data-corrections]');
+            corrections.replaceChildren();
+            for (const correction of campaign.corrections) {
+                const item = document.createElement('li');
+                item.textContent = `#${correction.sequence} ${correction.fieldName}: ${correction.oldValue} to ${correction.newValue}`;
+                corrections.append(item);
+            }
+            audit.hidden = campaign.corrections.length === 0;
+        } catch (error) {
+            console.warn('Campaign status polling failed.', error);
+        }
+    }
+    window.setInterval(refreshCampaignStatus, 5000);
+</script>
+</body>
+</html>
