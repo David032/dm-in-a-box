@@ -1,12 +1,9 @@
 package org.dminabox.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import java.time.Duration;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.dminabox.model.ActionRecord;
 import org.dminabox.model.CampaignView;
@@ -14,10 +11,12 @@ import org.dminabox.model.DmResolution;
 import org.dminabox.model.DmResolution.GameEffect;
 import org.dminabox.model.RuleHit;
 import org.dminabox.model.RollOutcome;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.stereotype.Service;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
-import org.springframework.web.client.RestClient;
 
 /**
  * Runs a campaign-scoped DM through a local Ollama endpoint and a bounded server-side tool set.
@@ -35,8 +34,7 @@ public class OllamaDungeonMaster {
             is uncertain and invite the player to correct it.
             """;
 
-    private final RestClient client;
-    private final String model;
+    private final ChatClient client;
     private final ObjectMapper objectMapper;
     private final CampaignService campaigns;
     private final RuleSearchService rules;
@@ -46,9 +44,8 @@ public class OllamaDungeonMaster {
     /**
      * Creates the DM client using only deployment-configured Ollama settings.
      *
-     * @param builder Spring's REST client builder
-     * @param baseUrl local model service URL
-     * @param model configured model name
+     * @param builder Spring AI chat client builder
+     * @param advisor privacy-preserving interaction metadata advisor
      * @param objectMapper JSON serializer
      * @param campaigns campaign-scoped state access
      * @param rules local SRD search
@@ -56,22 +53,14 @@ public class OllamaDungeonMaster {
      * @param dice bounded dice tool
      */
     public OllamaDungeonMaster(
-            RestClient.Builder builder,
-            @Value("${campaign.ollama.base-url}") String baseUrl,
-            @Value("${campaign.ollama.model}") String model,
+            ChatClient.Builder builder,
+            ModelMetadataAdvisor advisor,
             ObjectMapper objectMapper,
             CampaignService campaigns,
             RuleSearchService rules,
             ActionJournal journal,
             DiceService dice) {
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(Duration.ofSeconds(5));
-        requestFactory.setReadTimeout(Duration.ofMinutes(5));
-        this.client = builder
-                .requestFactory(requestFactory)
-                .baseUrl(baseUrl)
-                .build();
-        this.model = model;
+        this.client = builder.defaultAdvisors(advisor).build();
         this.objectMapper = objectMapper;
         this.campaigns = campaigns;
         this.rules = rules;
@@ -128,7 +117,7 @@ public class OllamaDungeonMaster {
         try {
             return journal.recordOnce(actionId, "srd-search", "SRD_SEARCH", query,
                     objectMapper.writeValueAsString(found));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Could not save SRD search results.", e);
         }
     }
@@ -156,7 +145,7 @@ public class OllamaDungeonMaster {
                 json(RecentCampaignHistory.select(campaign.posts(), action.sequence())),
                 json(ruleHits),
                 action.input());
-        return ask(List.of(new Message("system", SYSTEM_PROMPT), new Message("user", prompt)), Plan.class);
+        return ask(prompt, Plan.class);
     }
 
     private Resolution resolveNarrative(
@@ -197,21 +186,20 @@ public class OllamaDungeonMaster {
                 json(outcomes),
                 json(ruleHits),
                 action.input());
-        return ask(List.of(new Message("system", SYSTEM_PROMPT), new Message("user", prompt)), Resolution.class);
+        return ask(prompt, Resolution.class);
     }
 
-    private <T> T ask(List<Message> messages, Class<T> outputType) {
-        ChatResponse response = client.post()
-                .uri("/api/chat")
-                .body(new ChatRequest(model, false, "json", messages, Map.of("temperature", 0.3)))
-                .retrieve()
-                .body(ChatResponse.class);
-        if (response == null || response.message() == null || response.message().content() == null) {
+    private <T> T ask(String text, Class<T> outputType) {
+        String response = client.prompt(new Prompt(
+                        List.of(new SystemMessage(SYSTEM_PROMPT), new UserMessage(text)),
+                        OllamaChatOptions.builder().format("json").temperature(0.3).build()))
+                .call().content();
+        if (response == null || response.isBlank()) {
             throw new IllegalStateException("Ollama returned an empty chat response.");
         }
         try {
-            return objectMapper.readValue(response.message().content(), outputType);
-        } catch (JsonProcessingException e) {
+            return objectMapper.readValue(response, outputType);
+        } catch (JacksonException e) {
             throw new IllegalStateException("Ollama returned invalid structured JSON.", e);
         }
     }
@@ -219,7 +207,7 @@ public class OllamaDungeonMaster {
     private List<RuleHit> readRules(String json) {
         try {
             return objectMapper.readerForListOf(RuleHit.class).readValue(json);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Could not read the journaled SRD results.", e);
         }
     }
@@ -227,7 +215,7 @@ public class OllamaDungeonMaster {
     private RollOutcome readRoll(String json) {
         try {
             return objectMapper.readValue(json, RollOutcome.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Could not read the journaled dice result.", e);
         }
     }
@@ -235,28 +223,9 @@ public class OllamaDungeonMaster {
     private String json(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Could not serialize campaign DM context.", e);
         }
-    }
-
-    private record Message(String role, String content) {
-    }
-
-    private record ChatRequest(
-            String model,
-            boolean stream,
-            String format,
-            List<Message> messages,
-            Map<String, Object> options) {
-    }
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ChatResponse(ChatMessage message) {
-    }
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ChatMessage(String role, String content) {
     }
 
     private record Plan(String plan, List<RollRequest> rolls) {

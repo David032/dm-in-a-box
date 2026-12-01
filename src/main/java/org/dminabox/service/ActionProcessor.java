@@ -57,7 +57,8 @@ public class ActionProcessor {
                 campaigns.completePlayerAction(action.id(), resolution);
             }
         } catch (RuntimeException exception) {
-            LOGGER.error("Campaign action {} failed during processing.", action.id(), exception);
+            LOGGER.error("Campaign action {} failed during processing ({}).",
+                    action.id(), exception.getClass().getSimpleName());
             try {
                 campaigns.failAction(action.id(), "The DM could not complete this action. Check the local application logs, then retry.");
             } catch (RuntimeException persistenceFailure) {

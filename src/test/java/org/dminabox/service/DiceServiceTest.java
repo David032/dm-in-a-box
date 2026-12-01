@@ -7,7 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -26,7 +26,7 @@ class DiceServiceTest {
     @BeforeEach
     void setUp() {
         journal = Mockito.mock(ActionJournal.class);
-        dice = new DiceService(journal, new ObjectMapper());
+        dice = new DiceService(journal, new JsonMapper());
         Mockito.when(journal.findResult(any(UUID.class), anyString()))
                 .thenAnswer(invocation -> Optional.ofNullable(saved.get(invocation.getArgument(1))));
         Mockito.when(journal.recordOnce(any(UUID.class), anyString(), anyString(), anyString(), anyString()))

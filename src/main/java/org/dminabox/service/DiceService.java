@@ -1,7 +1,7 @@
 package org.dminabox.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
@@ -80,7 +80,7 @@ public class DiceService {
     private String writeOutcome(RollOutcome outcome) {
         try {
             return objectMapper.writeValueAsString(outcome);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Could not serialize the dice result.", e);
         }
     }
@@ -88,7 +88,7 @@ public class DiceService {
     private RollOutcome readOutcome(String json) {
         try {
             return objectMapper.readValue(json, RollOutcome.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Could not read the saved dice result.", e);
         }
     }
