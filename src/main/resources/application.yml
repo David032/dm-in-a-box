@@ -13,6 +13,8 @@ spring:
     deserialization:
       fail-on-unknown-properties: true
   ai:
+    retry:
+      max-attempts: 1
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
       chat:
@@ -41,6 +43,7 @@ management:
 logging:
   level:
     org.springframework.ai.retry.RetryUtils: OFF
+    org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration: OFF
 
 campaign:
   auth:

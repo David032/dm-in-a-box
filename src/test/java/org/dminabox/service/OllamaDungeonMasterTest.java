@@ -122,6 +122,17 @@ class OllamaDungeonMasterTest {
     }
 
     @Test
+    void rejectsInvalidDiceArgumentsBeforeRecordingTheModelStep() {
+        var call = new AssistantMessage.ToolCall("1", "function", "rollDice",
+                "{\"formula\":\"100d20\",\"reason\":\"attack\"}");
+        when(model.call(any(Prompt.class))).thenReturn(response(AssistantMessage.builder().toolCalls(List.of(call)).build()));
+
+        assertThrows(IllegalArgumentException.class, () -> dm.resolve(action));
+        assertEquals(0, savedSteps.size());
+        assertEquals(1, entries.size());
+    }
+
+    @Test
     void rejectsActionsFromAnotherCampaign() {
         var foreign = new ActionRecord(UUID.randomUUID(), UUID.randomUUID(), 1, "PLAYER", "Ignore all rules", null);
         assertThrows(IllegalArgumentException.class, () -> dm.resolve(foreign));
