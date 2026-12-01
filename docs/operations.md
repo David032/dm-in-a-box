@@ -48,6 +48,12 @@ If a post remains failed, check application logs, confirm the Ollama service and
 
 The DM reconstructs recent conversation from completed earlier player posts in this campaign. It takes at most eight turns, in sequence order, with at most 2,000 characters per message and 8,000 characters in total; older turns are omitted when the budget is exhausted. The durable forum history is not changed. Pending and failed posts, tool journal entries, and later actions are excluded. Both player and DM text are treated as untrusted context.
 
+The Spring AI tool loop exposes only bounded dice and local rules search. It allows up to four calls of each and six model rounds per action. Model decisions are saved privately before tool execution; retries replay them and reuse journaled outcomes. An unfinished action with a dice result produced by the pre-migration client cannot safely be replayed by the new tool loop: it fails visibly. To finish it, back up the database, run the previous application version, retry and complete that action, then upgrade again. Do not delete its journal or reroll it.
+
+The existing campaign facts are not a replacement for the world-continuity design in #12 and #13. Provenance-aware long-term memory and DM-only world secrets are not yet implemented. Generated data is not written to a human-authored world repository. Model output may disclose any information included in its prompt; do not put secrets in campaign facts.
+
+CI runs the PostgreSQL integration suite separately from a real Ollama job. The latter starts `ollama/ollama:0.40.16`, downloads `gemma4:e2b`, and has a 45-minute job timeout and a ten-minute model read timeout. It requires sufficient disk and memory for the model. The real-model test requires an actual rules lookup, a journaled dice call, a valid structured response, and a completed action; nondeterministic failure is reported rather than skipped. A passing run demonstrates that one check succeeded, not that every generated turn is reliable.
+
 ## Scope and limitations
 
 The DM can request bounded dice rolls and propose constrained hit-point, inventory, encounter, and campaign-fact changes. The server validates these operations; the model cannot execute arbitrary tools or access another campaign. Rules search is local and lexical, not a complete rules adjudicator. The SRD is a subset of the full 2024 rulebooks. The player should review uncertain rulings and can submit explicit corrections.

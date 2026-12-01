@@ -41,8 +41,9 @@ class DiceServiceTest {
 
         assertEquals(first, recovered);
         assertTrue(first.total() >= 4 && first.total() <= 23);
-        verify(journal).recordOnce(actionId, "roll:0", "DICE_ROLL", "1d20+3",
-                saved.get("roll:0"));
+        verify(journal).recordOnce(Mockito.eq(actionId), Mockito.eq("roll:0"), Mockito.eq("DICE_ROLL"),
+                Mockito.argThat(request -> request.contains("\"formula\":\"1d20+3\"")
+                        && request.contains("\"reason\":\"attack\"")), Mockito.eq(saved.get("roll:0")));
     }
 
     @Test

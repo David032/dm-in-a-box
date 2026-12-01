@@ -5,6 +5,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -46,6 +47,7 @@ public class DiceService {
      * @return the original durable roll outcome
      */
     public RollOutcome roll(UUID actionId, String toolKey, String formula, String reason) {
+        validate(formula);
         String normalized = formula.replace(" ", "").toLowerCase();
         return journal.findResult(actionId, toolKey)
                 .map(this::readOutcome)
@@ -60,9 +62,6 @@ public class DiceService {
         int count = Integer.parseInt(matcher.group(1));
         int sides = Integer.parseInt(matcher.group(2));
         int modifier = matcher.group(3) == null ? 0 : Integer.parseInt(matcher.group(3));
-        if (count < 1 || count > MAX_DICE || sides < 2 || sides > MAX_SIDES || Math.abs(modifier) > MAX_MODIFIER) {
-            throw new IllegalArgumentException("Dice expression exceeds the supported limits.");
-        }
 
         List<Integer> dice = new ArrayList<>(count);
         int total = modifier;
@@ -73,8 +72,31 @@ public class DiceService {
         }
         RollOutcome outcome = new RollOutcome(formula, reason, List.copyOf(dice), total);
         String json = writeOutcome(outcome);
-        String saved = journal.recordOnce(actionId, toolKey, "DICE_ROLL", formula, json);
+        String request = objectMapper.writeValueAsString(Map.of("formula", formula, "reason", reason));
+        String saved = journal.recordOnce(actionId, toolKey, "DICE_ROLL", request, json);
         return readOutcome(saved);
+    }
+
+    /**
+     * Validates a dice expression without rolling it.
+     * @param formula requested dice expression
+     */
+    public void validate(String formula) {
+        if (formula == null) {
+            throw new IllegalArgumentException("Missing dice expression.");
+        }
+        formula = formula.replace(" ", "").toLowerCase();
+        Matcher matcher = FORMULA.matcher(formula);
+        if (!matcher.matches()) {
+            throw new IllegalArgumentException("Unsupported dice expression.");
+        }
+        int count = Integer.parseInt(matcher.group(1));
+        int sides = Integer.parseInt(matcher.group(2));
+        int modifier = matcher.group(3) == null ? 0 : Integer.parseInt(matcher.group(3));
+        if (count < 1 || count > MAX_DICE || sides < 2 || sides > MAX_SIDES || Math.abs(modifier) > MAX_MODIFIER) {
+            throw new IllegalArgumentException("Dice expression exceeds the supported limits.");
+        }
+
     }
 
     private String writeOutcome(RollOutcome outcome) {

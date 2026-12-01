@@ -23,13 +23,13 @@ The web port is bound to loopback only. The Ollama model download may require se
 - One authenticated player, one campaign, one chronological forum, and a visible character sheet.
 - Ordered, idempotent player actions with pending, processing, completed, and failed states.
 - PostgreSQL-backed action recovery and journaled rules/dice outcomes; a completed action commits its narrative and game-state changes together.
-- Campaign-scoped Ollama context, bounded dice expressions, local SRD lookup, and an auditable player correction flow.
+- Campaign-scoped Spring AI Ollama context, restricted journaled dice and local SRD tools, and an auditable player correction flow.
 - Polling updates action state without discarding text in open forms.
 
 This is a constrained first release, not a complete D&D rules engine. See [operations and recovery](docs/operations.md) and [SRD provenance and limitations](docs/srd.md).
 
 ## Development
 
-Requires Java 21 and Maven 3.9+. Run unit tests with `mvn test`. PostgreSQL integration tests are tagged `*IT` and are intentionally run in CI only with `mvn -Pintegration verify`; they use Testcontainers.
+Requires Java 21 and Maven 3.9+. Run unit tests with `mvn test`. PostgreSQL integration tests are tagged `*IT` and are intentionally run in CI only with `mvn -Pintegration verify`; they use Testcontainers. CI separately provisions Ollama and runs the real-model check with `mvn -Preal-model verify`; do not run integration tests locally.
 
 The runnable container is built from the repository root with `docker compose build`. All new Java APIs and services include Javadoc. The CI workflow runs unit tests and PostgreSQL integration tests in separate jobs.

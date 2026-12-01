@@ -62,7 +62,8 @@ public class ActionProcessor {
             try {
                 campaigns.failAction(action.id(), "The DM could not complete this action. Check the local application logs, then retry.");
             } catch (RuntimeException persistenceFailure) {
-                LOGGER.error("Could not persist failure state for action {}.", action.id(), persistenceFailure);
+                LOGGER.error("Could not persist failure state for action {} ({}).",
+                        action.id(), persistenceFailure.getClass().getSimpleName());
             }
         }
     }
