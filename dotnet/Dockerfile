@@ -10,5 +10,6 @@ WORKDIR /app
 COPY --from=build /publish ./
 USER $APP_UID
 ENV ASPNETCORE_URLS=http://+:8080
+ENV CAMPAIGN_WORKER_ENABLED=true
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "DmInABox.Web.dll"]

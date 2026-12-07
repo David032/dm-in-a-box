@@ -198,9 +198,10 @@ jobs:
           test "$(grep -o '<article class="post" data-action-id=' /tmp/dm-forum.html | wc -l)" = 2
           echo "Action deduplication and escaping verified"
           test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies http://127.0.0.1:18081/Status)" = 200
-      - name: Verify experimental image readiness
+      - name: Verify .NET image readiness
         run: |
           docker build -f dotnet/Dockerfile -t dm-in-a-box-dotnet-ci .
+          docker image inspect dm-in-a-box-dotnet-ci --format '{{json .Config.Env}}' | jq -e 'index("CAMPAIGN_WORKER_ENABLED=true") != null'
           docker run -d --name dm-dotnet-web --network host \
             -e ASPNETCORE_URLS=http://127.0.0.1:18082 \
             -e DATABASE_URL=jdbc:postgresql://localhost:5432/proof_container \

@@ -50,6 +50,6 @@ PostgreSQL and real-model checks run only in CI. The application uses manual too
 
 The Razor Pages host includes sign-in, campaign setup, the forum, corrections and status polling. Its database configuration accepts the existing JDBC URL, separate credentials and the `sslmode` parameter; other JDBC URL parameters are rejected rather than silently ignored.
 
-The action queue supports ordered submissions, retry and recovery, atomic narrative/effect commits, and correction audit. The standalone .NET host disables its worker by default; the default Compose deployment enables it.
+The action queue supports ordered submissions, retry and recovery, atomic narrative/effect commits, and correction audit. The standalone .NET host disables its worker by default; the container and default Compose deployment enable it.
 
 An additional isolated Compose deployment is available with `docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml --profile bundled up --build -d`. It listens on `127.0.0.1:8081` and uses separate volumes. Use it for evaluation, not against the same live campaign. For an external Ollama endpoint, set `OLLAMA_BASE_URL`, provision the configured model there, and omit `--profile bundled`.

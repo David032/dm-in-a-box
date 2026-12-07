@@ -7,7 +7,7 @@ using Npgsql;
 using OllamaSharp;
 using DungeonMasterService = DmInABox.DungeonMaster.DungeonMaster;
 
-/// <summary>Starts the experimental, single-user .NET application.</summary>
+/// <summary>Starts the single-user .NET application.</summary>
 public static class Program
 {
     /// <summary>Configures authentication, schema checks and Razor Pages.</summary>
