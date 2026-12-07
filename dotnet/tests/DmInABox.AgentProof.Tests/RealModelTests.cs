@@ -1,5 +1,7 @@
 using DmInABox.AgentProof;
 using DmInABox.Foundation;
+using DmInABox.Web;
+using Microsoft.Extensions.AI;
 using Npgsql;
 using OllamaSharp;
 using DungeonMasterService = DmInABox.DungeonMaster.DungeonMaster;
@@ -8,6 +10,20 @@ namespace DmInABox.AgentProof.Tests;
 
 public class RealModelTests
 {
+    [Fact]
+    [Trait("Category", "RealModel")]
+    public async Task MissingOllamaModelProducesActionableFailure()
+    {
+        if (Environment.GetEnvironmentVariable("CI") != "true")
+            throw new InvalidOperationException("Real-model tests must run only in CI.");
+        using IChatClient client = new OllamaApiClient("http://localhost:11434", "dm-in-a-box-model-that-does-not-exist");
+        var exception = await Assert.ThrowsAnyAsync<Exception>(() =>
+            client.GetResponseAsync([new ChatMessage(ChatRole.User, "Hello")]));
+        var message = CampaignWorker.FailureMessage(exception);
+        Assert.Contains("not available in Ollama", message);
+        Assert.Contains("ollama pull", message);
+    }
+
     [Fact]
     [Trait("Category", "RealModel")]
     public async Task RealModelResolvesAndPublishesCampaignAction()
