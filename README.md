@@ -43,7 +43,7 @@ dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres
 
 PostgreSQL and real-model checks run only in CI. The rebuild uses manual tool invocation with automatic agent invocation disabled; it records each model decision before executing a validated dice or SRD tool and reuses committed results. CI exercises the tools against Ollama and PostgreSQL. Deployment, cutover, rollback and full application parity remain incomplete; do not point the rebuild at a live campaign.
 
-The experimental Razor Pages host includes sign-in, campaign setup, the forum, corrections and status polling. Its database configuration accepts the existing JDBC URL and separate credentials, but currently rejects JDBC URL parameters rather than silently ignoring them.
+The experimental Razor Pages host includes sign-in, campaign setup, the forum, corrections and status polling. Its database configuration accepts the existing JDBC URL, separate credentials and the `sslmode` parameter; other JDBC URL parameters are rejected rather than silently ignored.
 
 The experimental action queue supports ordered submissions, retry and recovery, atomic narrative/effect commits, and correction audit. The .NET worker is disabled by default while the rebuild is incomplete. Do not enable it against a live campaign.
 

@@ -141,7 +141,7 @@ jobs:
           diff -u /tmp/dm-original-checksums /tmp/dm-restored-checksums
       - name: Verify authenticated Razor Pages and CSRF
         env:
-          DATABASE_URL: jdbc:postgresql://localhost:5432/proof_web
+          DATABASE_URL: jdbc:postgresql://localhost:5432/proof_web?sslmode=disable
           DATABASE_USER: postgres
           DATABASE_PASSWORD: proof
           APP_USERNAME: player

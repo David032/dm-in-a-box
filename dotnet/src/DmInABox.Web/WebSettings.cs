@@ -87,8 +87,8 @@ public static class WebSettings
             !Uri.TryCreate(jdbcUrl[prefix.Length..], UriKind.Absolute, out var uri) ||
             uri.Scheme != "postgresql" || string.IsNullOrWhiteSpace(uri.Host) ||
             uri.AbsolutePath.Length < 2 || uri.AbsolutePath[1..].Contains('/') ||
-            !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
-            throw new InvalidOperationException("DATABASE_URL must be a PostgreSQL JDBC URL without parameters or embedded credentials.");
+            !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Fragment))
+            throw new InvalidOperationException("DATABASE_URL must be a PostgreSQL JDBC URL without embedded credentials or a fragment.");
         var builder = new NpgsqlConnectionStringBuilder
         {
             Host = uri.Host,
@@ -97,6 +97,25 @@ public static class WebSettings
             Username = username ?? "campaign",
             Password = password ?? ""
         };
+        if (!string.IsNullOrEmpty(uri.Query))
+        {
+            var parameters = uri.Query[1..].Split('&');
+            if (parameters.Length != 1)
+                throw new InvalidOperationException("DATABASE_URL supports only one sslmode parameter; other or duplicate parameters are unsupported.");
+            var parts = parameters[0].Split('=', 2);
+            if (parts.Length != 2 || Uri.UnescapeDataString(parts[0]) != "sslmode")
+                throw new InvalidOperationException("DATABASE_URL supports only the sslmode JDBC parameter.");
+            builder.SslMode = Uri.UnescapeDataString(parts[1]) switch
+            {
+                "disable" => SslMode.Disable,
+                "allow" => SslMode.Allow,
+                "prefer" => SslMode.Prefer,
+                "require" => SslMode.Require,
+                "verify-ca" => SslMode.VerifyCA,
+                "verify-full" => SslMode.VerifyFull,
+                _ => throw new InvalidOperationException("DATABASE_URL has an unsupported sslmode value.")
+            };
+        }
         return builder.ConnectionString;
     }
 }

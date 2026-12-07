@@ -69,8 +69,16 @@ public class WebFoundationTests
         Assert.Equal("campaign", settings.Database);
         Assert.Equal("player", settings.Username);
         Assert.Equal("a;b", settings.Password);
-        Assert.Throws<InvalidOperationException>(() =>
-            WebSettings.DatabaseConnectionString("jdbc:postgresql://db/campaign?sslmode=disable", null, null));
+        var secure = WebSettings.DatabaseConnectionString("jdbc:postgresql://db/campaign?sslmode=verify-full", null, null);
+        Assert.Equal(SslMode.VerifyFull, new NpgsqlConnectionStringBuilder(secure).SslMode);
+        var disabled = WebSettings.DatabaseConnectionString("jdbc:postgresql://db/campaign?sslmode=disable", null, null);
+        Assert.Equal(SslMode.Disable, new NpgsqlConnectionStringBuilder(disabled).SslMode);
+        Assert.Throws<InvalidOperationException>(() => WebSettings.DatabaseConnectionString(
+            "jdbc:postgresql://db/campaign?sslmode=verify-full&sslmode=disable", null, null));
+        Assert.Throws<InvalidOperationException>(() => WebSettings.DatabaseConnectionString(
+            "jdbc:postgresql://db/campaign?sslmode=unknown", null, null));
+        Assert.Throws<InvalidOperationException>(() => WebSettings.DatabaseConnectionString(
+            "jdbc:postgresql://db/campaign?connectTimeout=10", null, null));
     }
 
     [Fact]
