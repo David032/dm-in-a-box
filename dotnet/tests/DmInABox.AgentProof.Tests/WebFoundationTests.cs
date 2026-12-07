@@ -69,16 +69,26 @@ public class WebFoundationTests
         Assert.Equal("campaign", settings.Database);
         Assert.Equal("player", settings.Username);
         Assert.Equal("a;b", settings.Password);
-        var secure = WebSettings.DatabaseConnectionString("jdbc:postgresql://db/campaign?sslmode=verify-full", null, null);
-        Assert.Equal(SslMode.VerifyFull, new NpgsqlConnectionStringBuilder(secure).SslMode);
-        var disabled = WebSettings.DatabaseConnectionString("jdbc:postgresql://db/campaign?sslmode=disable", null, null);
-        Assert.Equal(SslMode.Disable, new NpgsqlConnectionStringBuilder(disabled).SslMode);
         Assert.Throws<InvalidOperationException>(() => WebSettings.DatabaseConnectionString(
             "jdbc:postgresql://db/campaign?sslmode=verify-full&sslmode=disable", null, null));
         Assert.Throws<InvalidOperationException>(() => WebSettings.DatabaseConnectionString(
             "jdbc:postgresql://db/campaign?sslmode=unknown", null, null));
         Assert.Throws<InvalidOperationException>(() => WebSettings.DatabaseConnectionString(
             "jdbc:postgresql://db/campaign?connectTimeout=10", null, null));
+    }
+
+    [Theory]
+    [InlineData("disable", SslMode.Disable)]
+    [InlineData("allow", SslMode.Allow)]
+    [InlineData("prefer", SslMode.Prefer)]
+    [InlineData("require", SslMode.Require)]
+    [InlineData("verify-ca", SslMode.VerifyCA)]
+    [InlineData("verify-full", SslMode.VerifyFull)]
+    public void PreservesJdbcSslMode(string jdbcMode, SslMode expected)
+    {
+        var connection = WebSettings.DatabaseConnectionString(
+            $"jdbc:postgresql://db/campaign?sslmode={jdbcMode}", null, null);
+        Assert.Equal(expected, new NpgsqlConnectionStringBuilder(connection).SslMode);
     }
 
     [Fact]
