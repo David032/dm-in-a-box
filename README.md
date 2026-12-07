@@ -38,7 +38,7 @@ The runnable container is built from the repository root with `docker compose bu
 The `dotnet` solution is an **experimental durability proof**, not a replacement for the Java application. The existing Compose deployment remains unchanged. It uses .NET 11, Microsoft Agent Framework 1.28.0, Microsoft.Extensions.AI 10.11.0, OllamaSharp 5.5.2 and Npgsql 11.0.0. Run its unit tests locally with:
 
 ```sh
-dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres'
+dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres&Category!=Migration'
 ```
 
 PostgreSQL and real-model checks run only in CI. The proof uses manual tool invocation with automatic agent invocation disabled; it records each model decision before executing a validated dice or SRD tool and reuses committed results. CI exercises the tools against Ollama and PostgreSQL. The forum, campaign worker, migrations, deployment, cutover and rollback remain to be implemented; do not point this proof at a live campaign.

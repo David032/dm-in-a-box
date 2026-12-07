@@ -12,6 +12,8 @@ The Spring AI Ollama client uses `OLLAMA_CONNECT_TIMEOUT` (default `5s`) and `OL
 
 Inspect startup and processing errors with `docker compose logs app`; database and Ollama logs are available by service name. PostgreSQL schema changes are applied at startup by Flyway. Do not run multiple application replicas: startup recovery requeues transient `PROCESSING` actions for this single-instance deployment.
 
+The experimental .NET rebuild is not ready for deployment or cutover. Its migration foundation recognises the original Flyway V1/V2 history without modifying it, and creates a separate history on empty databases. It rejects unknown or incomplete histories. Before any eventual upgrade, stop Java and take a verified backup; never run both workers against the same campaign. A new database created by the .NET foundation is not Flyway-managed, so do not start Java against it; restore a compatible backup for rollback instead.
+
 ## Backup
 
 Create a consistent SQL backup through the running database container:

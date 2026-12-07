@@ -19,7 +19,64 @@ jobs:
         with:
           dotnet-version: '11.0.x'
       - name: Run .NET proof unit tests
-        run: dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres'
+        run: dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres&Category!=Migration'
+
+  dotnet-migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: proof
+          POSTGRES_DB: proof
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+      - name: Create isolated databases
+        env:
+          PGPASSWORD: proof
+        run: |
+          for db in proof_fresh proof_java proof_unmanaged proof_bad_flyway; do
+            createdb -h localhost -U postgres "$db"
+          done
+      - name: Create Java-managed database
+        env:
+          DATABASE_URL: jdbc:postgresql://localhost:5432/proof_java
+          DATABASE_USER: postgres
+          DATABASE_PASSWORD: proof
+          APP_USERNAME: player
+          APP_PASSWORD: ci-only-password-long
+          CAMPAIGN_WORKER_ENABLED: 'false'
+          PORT: '18080'
+        run: |
+          mvn -B spring-boot:run > /tmp/dm-java-migration.log 2>&1 &
+          java_pid=$!
+          trap 'kill "$java_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 120); do
+            if curl -fsS http://localhost:18080/actuator/health > /dev/null; then exit 0; fi
+            if ! kill -0 "$java_pid" 2>/dev/null; then cat /tmp/dm-java-migration.log; exit 1; fi
+            sleep 2
+          done
+          cat /tmp/dm-java-migration.log
+          exit 1
+      - name: Verify migration and Flyway compatibility
+        env:
+          PROOF_POSTGRES: Host=localhost;Database=proof;Username=postgres;Password=proof
+        run: dotnet test dotnet/DmInABox.sln --filter 'Category=Migration'
 
   dotnet-postgres:
     runs-on: ubuntu-latest
