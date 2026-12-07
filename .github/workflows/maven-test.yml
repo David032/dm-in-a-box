@@ -79,6 +79,24 @@ jobs:
         env:
           PROOF_POSTGRES: Host=localhost;Database=proof;Username=postgres;Password=proof
         run: dotnet test dotnet/DmInABox.sln --filter 'Category=Migration'
+      - name: Verify isolated backup and restore
+        env:
+          PGPASSWORD: proof
+        run: |
+          pg_dump -h localhost -U postgres -Fc -f /tmp/dm-proof.dump proof_queue
+          createdb -h localhost -U postgres proof_restored
+          pg_restore -h localhost -U postgres -d proof_restored --exit-on-error /tmp/dm-proof.dump
+          query="SELECT 'campaign', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM campaign t
+          UNION ALL SELECT 'character_sheet', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM character_sheet t
+          UNION ALL SELECT 'campaign_action', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM campaign_action t
+          UNION ALL SELECT 'campaign_post', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM campaign_post t
+          UNION ALL SELECT 'action_journal', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM action_journal t
+          UNION ALL SELECT 'character_correction', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM character_correction t
+          UNION ALL SELECT 'action_model_step', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM action_model_step t
+          UNION ALL SELECT 'dm_schema_history', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM dm_schema_history t ORDER BY 1"
+          psql -h localhost -U postgres -d proof_queue -v ON_ERROR_STOP=1 -Atc "$query" > /tmp/dm-original-checksums
+          psql -h localhost -U postgres -d proof_restored -v ON_ERROR_STOP=1 -Atc "$query" > /tmp/dm-restored-checksums
+          diff -u /tmp/dm-original-checksums /tmp/dm-restored-checksums
       - name: Verify authenticated Razor Pages and CSRF
         env:
           DATABASE_URL: jdbc:postgresql://localhost:5432/proof_web
