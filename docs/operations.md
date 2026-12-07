@@ -2,19 +2,19 @@
 
 ## Access and configuration
 
-The default `docker-compose.yml` runs the experimental .NET application, PostgreSQL and Ollama. It is not a production cutover: its worker is disabled even if `CAMPAIGN_WORKER_ENABLED` is set in `.env`, and its database is a separately named external volume which Compose will not create. Compose also requires `DOTNET_DATABASE_CONFIRMATION` before it will start. Setting it confirms that you have deliberately prepared the .NET database and understand that startup may initialise or migrate it; it does not verify a backup or stop Java. Follow the [setup instructions](../README.md#run-locally). Compose requires `APP_USERNAME`, `APP_PASSWORD`, and `DATABASE_PASSWORD` from an untracked `.env` file. The application rejects an empty or shorter-than-16-character player password. Do not commit `.env` or use the example placeholders as production credentials.
+The default `docker-compose.yml` runs the .NET application, PostgreSQL and Ollama. Its campaign worker is enabled by default; set `CAMPAIGN_WORKER_ENABLED=false` in `.env` to disable it. On a fresh installation Compose creates the project-scoped PostgreSQL volume and the application initialises the database. Follow the [setup instructions](../README.md#run-locally). Compose requires `APP_USERNAME`, `APP_PASSWORD`, and `DATABASE_PASSWORD` from an untracked `.env` file. The application rejects an empty or shorter-than-16-character player password. Do not commit `.env` or use the example placeholders as production credentials.
 
 The web listener is published on `127.0.0.1:8080`; PostgreSQL and Ollama are not published to the host. For remote access, place the application behind an authenticated TLS reverse proxy, keep the database and model endpoints private, and use strong credentials. This release intentionally supports one player and one campaign per database.
 
-Set `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in `.env` to select the model service endpoint and model. The default Compose endpoint is the local `ollama` service, and the default model is `gemma4:e2b` ([Ollama library](https://ollama.com/library/gemma4:e2b)). The `ollama-pull` Compose service waits for Ollama to be healthy and pulls `OLLAMA_MODEL` on every `docker compose up`; the app starts only after it completes successfully (check `docker compose logs ollama-pull`). With an external `OLLAMA_BASE_URL`, pull the model on that server. If the model is missing, the failed forum action states that the model is not available in Ollama and how to pull it.
+Set `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in `.env` to select the model service endpoint and model. The default Compose endpoint is the local `ollama` service, and the default model is `gemma4:e2b` ([Ollama library](https://ollama.com/library/gemma4:e2b)). The `ollama-pull` Compose service waits for Ollama to be healthy and pulls `OLLAMA_MODEL` on every `docker compose up`; the app starts only after it completes successfully (check `docker compose logs ollama-pull`). With an external `OLLAMA_BASE_URL`, pull the model on that server too; the default Compose file still starts and provisions its bundled Ollama. If the model is missing, the failed forum action states that the model is not available in Ollama and how to pull it.
 
 The Java Spring AI Ollama client uses `OLLAMA_CONNECT_TIMEOUT` (default `5s`) and `OLLAMA_READ_TIMEOUT` (default `5m`). Transient model requests have one automatic retry; the action remains retryable through the forum if it still fails. Set `DM_AI_LOGGING_ENABLED=true` to enable metadata-only logging. It is disabled by default. Do not enable verbose AI or HTTP wire logging: it may expose campaign data.
 
 Inspect startup and processing errors with `docker compose logs app`; database and Ollama logs are available by service name. The .NET app applies schema checks and migrations at startup. Do not run multiple application replicas: startup recovery requeues transient `PROCESSING` actions for this single-instance deployment.
 
-The preserved Java deployment is `docker-compose.java.yml`. Use the same Compose project name, directory and environment as the original Java deployment when accessing its containers and volumes; specify the original `-p` if one was used. Never override the default .NET project name to match Java. The default .NET database volume is `dm-in-a-box-net-default-campaign`, separate from the Java project-scoped volume. Do not mount or replace it with the Java volume. The worker must stay disabled for live data: Java and .NET do not fence each other and a fully functional production cutover is not yet safe.
+The preserved Java deployment is `docker-compose.java.yml`. Both files use the same project-scoped database volume when started from the same directory and project name. If upgrading an existing Java campaign, stop Java and take and verify a backup first. Never run Java and .NET workers concurrently against the same campaign: there is no automatic cross-worker fencing. Use the same original `-p` and environment when accessing an existing deployment.
 
-For isolated evaluation only, the older `dotnet/compose.yml` remains available with `docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml --profile bundled up --build -d`. It binds `127.0.0.1:8081`, has separate volumes and enables the worker by default. For an external endpoint, set `OLLAMA_BASE_URL`, provision the model there, and omit the bundled profile. Never use that worker against a live campaign.
+For isolated evaluation, the older `dotnet/compose.yml` remains available with `docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml --profile bundled up --build -d`. It binds `127.0.0.1:8081`, has separate volumes and enables the worker by default. For an external endpoint, set `OLLAMA_BASE_URL`, provision the model there, and omit the bundled profile. Do not use it to process the same campaign concurrently.
 
 The .NET HTTP timeout settings accept milliseconds (with `ms` or no suffix), `s`, `m`, `h`, `d`, or ISO-8601 durations, from 1 to 2,147,483,647 milliseconds. Smaller or larger values fail at startup rather than being silently changed.
 
@@ -26,38 +26,40 @@ The migration foundation recognises the original Flyway V1/V2 history without mo
 
 ## Backup
 
-Stop the Java application first to prevent new actions while you back up. Use its original project name if explicitly configured:
+Stop the application first to prevent new actions while you back up. Use its original project name if explicitly configured:
 
 ```powershell
-docker compose -f docker-compose.java.yml stop app
-docker compose -f docker-compose.java.yml exec -T db pg_dump -U campaign -d campaign -f /tmp/campaign.sql
-docker compose -f docker-compose.java.yml cp db:/tmp/campaign.sql .\campaign.sql
+docker compose stop app
+docker compose exec -T db pg_dump -U campaign -d campaign -f /tmp/campaign.sql
+docker compose cp db:/tmp/campaign.sql .\campaign.sql
 ```
 
-Keep the backup outside the repository and protect it as campaign data. Optionally back up the Ollama volume separately if avoiding a model re-download matters; it is not required to restore campaign history.
+For an existing Java deployment, use `docker compose -f docker-compose.java.yml` instead of `docker compose`. Keep the backup outside the repository and protect it as campaign data. Optionally back up the Ollama volume separately if avoiding a model re-download matters; it is not required to restore campaign history. Verify a backup by restoring it to a separate database and checking the campaign, action statuses and journal.
 
 ## Restore
 
-To restore the Java database, use the original Java project name if explicitly configured:
+To restore a .NET backup, use the original project name if explicitly configured. This replaces the database and loses changes made after the backup:
 
-1. Stop both apps so no action is being written: `docker compose stop app` and `docker compose -f docker-compose.java.yml stop app`.
-2. Verify the backup in a separate database, then copy it into the Java database container: `docker compose -f docker-compose.java.yml cp .\campaign.sql db:/tmp/campaign.sql`.
+1. Stop all apps using the campaign so no action is being written: `docker compose stop app`.
+2. Verify the backup in a separate database, then copy it into the database container: `docker compose cp .\campaign.sql db:/tmp/campaign.sql`.
 3. Recreate the database from that dump:
 
    ```powershell
-   docker compose -f docker-compose.java.yml exec -T db dropdb -U campaign --if-exists campaign
-   docker compose -f docker-compose.java.yml exec -T db createdb -U campaign -O campaign campaign
-   docker compose -f docker-compose.java.yml exec -T db psql -U campaign -d campaign -v ON_ERROR_STOP=1 -f /tmp/campaign.sql
+   docker compose exec -T db dropdb -U campaign --if-exists campaign
+   docker compose exec -T db createdb -U campaign -O campaign campaign
+   docker compose exec -T db psql -U campaign -d campaign -v ON_ERROR_STOP=1 -f /tmp/campaign.sql
    ```
 
-4. Start the Java application again: `docker compose -f docker-compose.java.yml up --build -d`.
+4. Start the application again: `docker compose start app`.
 5. Sign in and confirm the character sheet and most recent forum entries are present.
 
 Never use `docker compose down -v` unless you intend to delete that project's database and downloaded model volumes.
 
 ### Returning to Java
 
-Stop the default .NET deployment with `docker compose stop`, and stop the older isolated deployment too if it was started. Start Java with `docker compose -f docker-compose.java.yml up --build -d`, using its original project name and `.env`. The Java volume was not changed by the default .NET configuration. Any changes made in the separate .NET database are **not** transferred to Java; do not silently discard them. If Java's volume needs recovery, follow the verified-backup restore procedure above. Do not start Java and .NET workers against the same campaign.
+Stop the .NET app with `docker compose stop app`, and stop any other worker using the campaign; leave the database running for backup and restore. Do **not** start Java against a database created by .NET: its migration history is not Flyway-managed. To return to an earlier Java campaign, first preserve the current .NET database in a verified backup, then restore a verified pre-upgrade Java backup using the restore steps above with the original project name. Restoring replaces the current database and loses later .NET changes. Start Java with `docker compose -f docker-compose.java.yml up --build -d`.
+
+If there is no Java backup and a fresh Java campaign is acceptable, keep the .NET volume and backup intact and start a separate empty Java project with `docker compose -p dm-java-rollback -f docker-compose.java.yml up --build -d` after stopping .NET. It creates a new database; .NET campaign changes are not transferred. Do not start both workers against the same campaign.
 
 ### Experimental .NET database
 
@@ -81,7 +83,7 @@ docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml start
 
 Sign in and check the character, recent posts and correction audit. A backup from a .NET-created database is not a Java rollback backup.
 
-### Preparing a future Java upgrade
+### Upgrading an existing Java campaign
 
 Stop Java and take a backup before changing applications. Verify the backup by restoring it to a separate database and checking the campaign, posts, action statuses and journal. Finish pending, failed or interrupted Java actions in Java before trying an upgrade, particularly actions whose legacy journal cannot be replayed safely. Never start the Java and .NET workers against the same database. If rollback is necessary, stop .NET and restore the verified pre-upgrade Java backup before starting Java; restoring loses changes made after that backup.
 
@@ -96,7 +98,7 @@ docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml exec 
 docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml exec -T db psql -U campaign -d campaign -v ON_ERROR_STOP=1 -f /tmp/java-backup.sql
 ```
 
-Set `CAMPAIGN_WORKER_ENABLED=false` in `.env`, start the experimental Compose app as described above, and check its character sheet, history, action statuses and journal before trying any processing. The original Java volume and verified backup must remain untouched. This rehearsal is not a supported production cutover.
+Set `CAMPAIGN_WORKER_ENABLED=false` in `.env`, start the isolated Compose app as described above, and check its character sheet, history, action statuses and journal before trying any processing. The original Java volume and verified backup must remain untouched.
 
 ## Action failure and recovery
 

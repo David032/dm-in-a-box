@@ -12,7 +12,7 @@ public sealed class IndexModel(CampaignStore campaigns, ActionQueue queue, Campa
 {
     /// <summary>Gets the campaign snapshot shown on this page.</summary>
     public CampaignView Campaign { get; private set; } = null!;
-    /// <summary>Gets whether the experimental campaign worker is enabled.</summary>
+    /// <summary>Gets whether the campaign worker is enabled.</summary>
     public bool WorkerEnabled => WebSettings.ReadBoolean(configuration["CAMPAIGN_WORKER_ENABLED"], false);
     /// <summary>Gets the optional local rules query.</summary>
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }

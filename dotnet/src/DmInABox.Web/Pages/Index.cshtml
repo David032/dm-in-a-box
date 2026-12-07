@@ -23,7 +23,7 @@
 </header>
 <main>
     @if (Model.Error is not null) { <p class="error" role="alert">@Model.Error</p> }
-    @if (!Model.WorkerEnabled) { <p role="status">The experimental campaign worker is disabled, so actions will remain pending. Enable it only for an isolated test campaign.</p> }
+    @if (!Model.WorkerEnabled) { <p role="status">The campaign worker is disabled, so actions will remain pending. Enable it in the deployment configuration to process them.</p> }
     <section>
         <h2>Character</h2>
         <div class="grid">

@@ -22,7 +22,7 @@ jobs:
         run: dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres&Category!=Migration'
       - name: Run forum polling unit tests
         run: node --test dotnet/tests/web-polling.test.cjs
-      - name: Verify default and Java Compose safeguards
+      - name: Verify default and Java Compose configuration
         run: node --test dotnet/tests/compose-config.test.cjs
       - name: Build experimental .NET image
         run: docker build -f dotnet/Dockerfile -t dm-in-a-box-dotnet-ci .
@@ -214,6 +214,59 @@ jobs:
           done
           curl -fsS http://127.0.0.1:18082/actuator/health > /dev/null
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18082/)" = 302
+
+  dotnet-default-compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      APP_USERNAME: player
+      APP_PASSWORD: ci-only-password-long
+      DATABASE_PASSWORD: ci-only-database-password
+      OLLAMA_MODEL: gemma4:e2b
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify default Compose provisioning and worker
+        run: |
+          set -eu
+          compose() { docker compose -p dm-default-compose-ci -f docker-compose.yml "$@"; }
+          trap 'result=$?; if [ "$result" -ne 0 ]; then compose logs --no-color; fi; compose down -v; exit "$result"' EXIT
+          compose up --build -d
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/actuator/health > /dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/actuator/health > /dev/null
+          compose exec -T ollama ollama list | grep -F "$OLLAMA_MODEL"
+          test "$(compose exec -T db psql -U campaign -d campaign -Atc 'SELECT count(*) FROM dm_schema_history')" = 2
+          curl -fsS -c /tmp/dm-compose-cookies http://127.0.0.1:8080/Login > /tmp/dm-compose-login.html
+          token=$(grep -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-compose-login.html)
+          test -n "$token"
+          status=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-compose-cookies -c /tmp/dm-compose-cookies \
+            --data-urlencode "__RequestVerificationToken=$token" --data-urlencode "Username=$APP_USERNAME" \
+            --data-urlencode "Password=$APP_PASSWORD" http://127.0.0.1:8080/Login)
+          test "$status" = 302
+          curl -fsS -b /tmp/dm-compose-cookies http://127.0.0.1:8080/Setup > /tmp/dm-compose-setup.html
+          token=$(grep -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-compose-setup.html)
+          status=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-compose-cookies \
+            --data-urlencode "__RequestVerificationToken=$token" --data-urlencode 'CampaignName=Campaign' \
+            --data-urlencode 'CharacterName=Hero' --data-urlencode 'Species=Human' --data-urlencode 'ClassName=Fighter' \
+            --data-urlencode 'HitPoints=10' http://127.0.0.1:8080/Setup)
+          test "$status" = 302
+          curl -fsS -b /tmp/dm-compose-cookies http://127.0.0.1:8080/ > /tmp/dm-compose-forum.html
+          token=$(grep -m1 -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-compose-forum.html)
+          status=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-compose-cookies \
+            --data-urlencode "__RequestVerificationToken=$token" --data-urlencode 'IdempotencyKey=compose-correction' \
+            --data-urlencode 'Field=hitPoints' --data-urlencode 'Value=9' --data-urlencode 'Reason=CI check' \
+            'http://127.0.0.1:8080/?handler=Correction')
+          test "$status" = 302
+          for attempt in $(seq 1 30); do
+            status=$(compose exec -T db psql -U campaign -d campaign -Atc "SELECT status FROM campaign_action WHERE idempotency_key='compose-correction'")
+            if [ "$status" = COMPLETED ]; then break; fi
+            if [ "$status" = FAILED ]; then exit 1; fi
+            sleep 2
+          done
+          test "$status" = COMPLETED
+          test "$(compose exec -T db psql -U campaign -d campaign -Atc 'SELECT hit_points FROM character_sheet')" = 9
 
   dotnet-postgres:
     runs-on: ubuntu-latest
