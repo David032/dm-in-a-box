@@ -1,11 +1,42 @@
 using DmInABox.AgentProof;
+using DmInABox.Foundation;
 using Npgsql;
 using OllamaSharp;
+using DungeonMasterService = DmInABox.DungeonMaster.DungeonMaster;
 
 namespace DmInABox.AgentProof.Tests;
 
 public class RealModelTests
 {
+    [Fact]
+    [Trait("Category", "RealModel")]
+    public async Task RealModelResolvesAndPublishesCampaignAction()
+    {
+        if (Environment.GetEnvironmentVariable("CI") != "true")
+            throw new InvalidOperationException("Real-model tests must run only in CI.");
+        await using var database = NpgsqlDataSource.Create(
+            Environment.GetEnvironmentVariable("PROOF_GAMEPLAY_POSTGRES") ?? throw new InvalidOperationException("Missing PROOF_GAMEPLAY_POSTGRES."));
+        await new SchemaMigrator(database).MigrateAsync();
+        var campaigns = new CampaignStore(database);
+        await campaigns.CreateAsync("Real model campaign", "Hero", "Human", "Fighter", 10);
+        var queue = new ActionQueue(database);
+        var id = await queue.SubmitPlayerActionAsync("real-gameplay", "I look around the room carefully.");
+        var action = await queue.ClaimNextAsync();
+        Assert.NotNull(action);
+        Assert.Equal(id, action.Id);
+        using var client = new OllamaApiClient("http://localhost:11434", "gemma4:e2b");
+        var dm = new DungeonMasterService(database, client, new CampaignTools(Path.Combine(AppContext.BaseDirectory, "srd")));
+        var resolution = await dm.ResolveAsync(action);
+        Assert.False(string.IsNullOrWhiteSpace(resolution.Response));
+        await queue.CompletePlayerActionAsync(id, resolution.Response, resolution.Effects);
+        var campaign = await campaigns.ReadAsync();
+        var post = Assert.Single(campaign!.Posts, post => post.ActionId == id);
+        Assert.Equal("COMPLETED", post.Status);
+        Assert.Equal(resolution.Response, post.Response);
+        Assert.Contains(post.Tools, tool => tool.ToolKey == "srd-search");
+        Assert.NotNull(await new PostgresJournal(database).FindStepAsync(id, 0, default));
+    }
+
     [Theory]
     [Trait("Category", "RealModel")]
     [InlineData("rollDice", "Call rollDice exactly once with formula 1d20 and reason attack, then report its result.")]

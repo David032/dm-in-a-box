@@ -134,7 +134,7 @@ public sealed class DungeonMaster
                 var roll = Read<RollOutcome>(reader.GetString(1));
                 if (string.IsNullOrWhiteSpace(roll.Formula) || string.IsNullOrWhiteSpace(roll.Reason) ||
                     roll.Dice is null || roll.Dice.Count is < 1 or > 20 || roll.Dice.Any(die => die is < 1 or > 1000))
-                    throw new InvalidOperationException("A saved dice result is incompatible; recover the action using Java.");
+                    throw new IncompatibleReplayException("A saved dice result is incompatible; recover the action using Java.");
                 rolls.Add(roll);
             }
             else
@@ -142,15 +142,25 @@ public sealed class DungeonMaster
                 var hits = Read<List<RuleHit>>(reader.GetString(1));
                 if (hits.Any(hit => hit is null || string.IsNullOrWhiteSpace(hit.Source) || hit.Heading is null ||
                     hit.Excerpt is null || hit.Excerpt.Length > 1100))
-                    throw new InvalidOperationException("A saved rules result is incompatible; recover the action using Java.");
+                    throw new IncompatibleReplayException("A saved rules result is incompatible; recover the action using Java.");
                 rules.AddRange(hits);
             }
         }
         return (rolls, rules);
     }
 
-    private static T Read<T>(string value) =>
-        JsonSerializer.Deserialize<T>(value, JsonOptions) ?? throw new InvalidOperationException("A saved tool result is invalid.");
+    internal static T Read<T>(string value)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(value, JsonOptions)
+                ?? throw new IncompatibleReplayException("A saved tool result is invalid.");
+        }
+        catch (JsonException exception)
+        {
+            throw new IncompatibleReplayException("A saved tool result is incompatible.", exception);
+        }
+    }
 
     private sealed record RollOutcome(string Formula, string Reason, IReadOnlyList<int> Dice, int Total);
     private sealed record ModelResolution(string? Response, List<GameEffect>? Effects);

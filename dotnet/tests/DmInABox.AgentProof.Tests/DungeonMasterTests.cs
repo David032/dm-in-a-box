@@ -5,6 +5,14 @@ namespace DmInABox.AgentProof.Tests;
 
 public class DungeonMasterTests
 {
+    [Theory]
+    [InlineData("not-json")]
+    [InlineData("null")]
+    public void IncompatibleSavedToolResultRequiresRecovery(string value)
+    {
+        Assert.Throws<IncompatibleReplayException>(() => DungeonMasterService.Read<List<string>>(value));
+    }
+
     [Fact]
     public void RequiresValidBoundedStructuredResolution()
     {

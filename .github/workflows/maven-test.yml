@@ -130,7 +130,7 @@ jobs:
           echo "Duplicate action submitted"
           curl -s -b /tmp/dm-cookies http://127.0.0.1:18081/ > /tmp/dm-forum.html
           grep -q '&lt;script&gt;' /tmp/dm-forum.html
-          test "$(grep -o 'data-action-id=' /tmp/dm-forum.html | wc -l)" = 2
+          test "$(grep -o '<article class="post" data-action-id=' /tmp/dm-forum.html | wc -l)" = 2
           echo "Action deduplication and escaping verified"
           test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies http://127.0.0.1:18081/Status)" = 200
 
@@ -242,11 +242,13 @@ jobs:
         env:
           PGPASSWORD: proof
         run: |
+          createdb -h localhost -U postgres proof_gameplay
           psql -h localhost -U postgres -d proof -v ON_ERROR_STOP=1 -f src/main/resources/db/migration/V1__create_campaign_tables.sql
           psql -h localhost -U postgres -d proof -v ON_ERROR_STOP=1 -f src/main/resources/db/migration/V2__model_steps.sql
       - name: Run .NET real-model tool interception proof
         env:
           PROOF_POSTGRES: Host=localhost;Database=proof;Username=postgres;Password=proof
+          PROOF_GAMEPLAY_POSTGRES: Host=localhost;Database=proof_gameplay;Username=postgres;Password=proof
         run: dotnet test dotnet/DmInABox.sln --filter 'Category=RealModel'
       - name: Run real-model gameplay and tool-calling check
         if: success() || failure()
