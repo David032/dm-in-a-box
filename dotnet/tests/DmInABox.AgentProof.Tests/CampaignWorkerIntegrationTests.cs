@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Net;
 using DmInABox.AgentProof;
 using DmInABox.Foundation;
 using DmInABox.Web;
@@ -81,8 +82,9 @@ public class CampaignWorkerIntegrationTests
         var queue = new ActionQueue(database);
         await queue.SubmitPlayerActionAsync("action", "I wait.");
         await queue.SubmitCorrectionAsync("correction", "hitPoints", "5", "Mistake");
-        using var client = new SimpleClient();
-        var dm = new DmInABox.DungeonMaster.DungeonMaster(database, client,
+        using var client = new SimpleClient(failFirst: true);
+        using var retry = new RetryChatClient(client);
+        var dm = new DmInABox.DungeonMaster.DungeonMaster(database, retry,
             new CampaignTools(Path.Combine(AppContext.BaseDirectory, "srd")));
         using var worker = new CampaignWorker(queue, dm, NullLogger<CampaignWorker>.Instance, TimeSpan.FromMilliseconds(20));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -96,7 +98,7 @@ public class CampaignWorkerIntegrationTests
                 {
                     Assert.Equal(5, view.Character.HitPoints);
                     Assert.Single(view.Corrections);
-                    Assert.Equal(2, client.Calls);
+                    Assert.Equal(3, client.Calls);
                     break;
                 }
                 await Task.Delay(50, timeout.Token);
@@ -108,14 +110,16 @@ public class CampaignWorkerIntegrationTests
         }
     }
 
-    private sealed class SimpleClient : IChatClient
+    private sealed class SimpleClient(bool failFirst = false) : IChatClient
     {
         public int Calls { get; private set; }
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
             Calls++;
-            var text = Calls == 1 ? "The player waits." : """{"response":"You wait.","effects":[]}""";
+            if (failFirst && Calls == 1)
+                throw new HttpRequestException("Temporary model failure.", null, HttpStatusCode.ServiceUnavailable);
+            var text = Calls == (failFirst ? 2 : 1) ? "The player waits." : """{"response":"You wait.","effects":[]}""";
             return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, text)));
         }
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
