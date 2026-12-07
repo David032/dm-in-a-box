@@ -4,6 +4,9 @@ using System.Text.RegularExpressions;
 
 namespace DmInABox.AgentProof;
 
+/// <summary>A bounded SRD excerpt with its source citation and lexical relevance score.</summary>
+public sealed record RuleHit(string Source, string Heading, string Excerpt, int Score);
+
 /// <summary>Executes bounded dice rolls and searches the bundled, pinned SRD corpus.</summary>
 public sealed class CampaignTools : IRestrictedTools
 {
@@ -62,11 +65,14 @@ public sealed class CampaignTools : IRestrictedTools
             }));
         }
         var query = args.GetProperty("query").GetString()!;
-        return Task.FromResult(JsonSerializer.Serialize(Search(query), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        return Task.FromResult(JsonSerializer.Serialize(Search(query, 5), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
     }
 
-    private IReadOnlyList<RuleHit> Search(string query)
+    /// <summary>Searches the pinned local corpus and returns at most ten cited passages.</summary>
+    public IReadOnlyList<RuleHit> Search(string? query, int limit)
     {
+        if (string.IsNullOrWhiteSpace(query) || limit < 1)
+            return [];
         var lowerQuery = query.ToLowerInvariant();
         var terms = Words.Matches(lowerQuery).Select(match => match.Value)
             .Where(term => !StopWords.Contains(term)).Distinct(StringComparer.Ordinal).ToArray();
@@ -87,9 +93,8 @@ public sealed class CampaignTools : IRestrictedTools
             })
             .Where(hit => hit.Score > 0)
             .OrderByDescending(hit => hit.Score).ThenBy(hit => hit.Source, StringComparer.Ordinal)
-            .Take(5).ToArray();
+            .Take(Math.Min(limit, 10)).ToArray();
     }
 
     private sealed record Section(string Source, string Heading, string Text);
-    private sealed record RuleHit(string Source, string Heading, string Excerpt, int Score);
 }

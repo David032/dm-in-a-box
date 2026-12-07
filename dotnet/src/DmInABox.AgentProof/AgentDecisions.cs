@@ -13,7 +13,7 @@ public sealed class AgentDecisions : IModelDecisions
 
     /// <summary>Creates a decision source around an undecorated Ollama-compatible chat client.</summary>
     /// <remarks>The supplied client must not have function-invocation middleware.</remarks>
-    public AgentDecisions(IChatClient client, string prompt)
+    public AgentDecisions(IChatClient client, string prompt, string? instructions = null)
     {
         this.prompt = prompt;
         agent = new ChatClientAgent(client, new ChatClientAgentOptions
@@ -21,6 +21,8 @@ public sealed class AgentDecisions : IModelDecisions
             UseProvidedChatClientAsIs = true,
             ChatOptions = new ChatOptions
             {
+                Instructions = instructions,
+                Temperature = 0.3f,
                 Tools =
                 [
                     AIFunctionFactory.Create(RollDice, "rollDice", "Roll bounded dice."),
