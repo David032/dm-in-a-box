@@ -5,6 +5,38 @@ namespace DmInABox.Web;
 /// <summary>Converts the Java deployment settings for the .NET host.</summary>
 public static class WebSettings
 {
+    /// <summary>Reads the worker polling delay in milliseconds.</summary>
+    public static TimeSpan ReadPollDelay(string? value)
+    {
+        if (value is null)
+            return TimeSpan.FromMilliseconds(1500);
+        if (!int.TryParse(value, out var milliseconds) || milliseconds < 1)
+            throw new InvalidOperationException("CAMPAIGN_WORKER_POLL_DELAY must be a positive number of milliseconds.");
+        return TimeSpan.FromMilliseconds(milliseconds);
+    }
+
+    /// <summary>Reads a strict boolean setting, using the given default when absent.</summary>
+    public static bool ReadBoolean(string? value, bool defaultValue)
+    {
+        if (value is null)
+            return defaultValue;
+        return bool.TryParse(value, out var result) ? result :
+            throw new InvalidOperationException("Boolean settings must be true or false.");
+    }
+
+    /// <summary>Parses the configured HTTP timeout in seconds or minutes.</summary>
+    public static TimeSpan ReadTimeout(string? value, TimeSpan defaultValue)
+    {
+        if (value is null)
+            return defaultValue;
+        var unit = value.EndsWith('s') ? TimeSpan.FromSeconds(1) :
+            value.EndsWith('m') ? TimeSpan.FromMinutes(1) : TimeSpan.Zero;
+        if (unit == TimeSpan.Zero || !int.TryParse(value[..^1], out var count) || count < 1 ||
+            (long)unit.TotalMilliseconds * count > int.MaxValue)
+            throw new InvalidOperationException("Ollama timeout must be a positive number followed by s or m.");
+        return unit * count;
+    }
+
     /// <summary>Validates the configured local HTTP port.</summary>
     public static int ReadPort(string? value)
     {

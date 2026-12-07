@@ -44,4 +44,16 @@ public class WebFoundationTests
         Assert.Equal(1234, WebSettings.ReadPort("1234"));
         Assert.Throws<InvalidOperationException>(() => WebSettings.ReadPort("0"));
     }
+
+    [Fact]
+    public void ValidatesWorkerAndTimeoutSettings()
+    {
+        Assert.False(WebSettings.ReadBoolean(null, false));
+        Assert.True(WebSettings.ReadBoolean("true", false));
+        Assert.Throws<InvalidOperationException>(() => WebSettings.ReadBoolean("maybe", false));
+        Assert.Equal(TimeSpan.FromMilliseconds(1500), WebSettings.ReadPollDelay(null));
+        Assert.Equal(TimeSpan.FromSeconds(5), WebSettings.ReadTimeout("5s", TimeSpan.Zero));
+        Assert.Equal(TimeSpan.FromMinutes(5), WebSettings.ReadTimeout("5m", TimeSpan.Zero));
+        Assert.Throws<InvalidOperationException>(() => WebSettings.ReadTimeout("0s", TimeSpan.Zero));
+    }
 }

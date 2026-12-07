@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\DmInABox.Foundation\DmInABox.Foundation.csproj" />
+    <ProjectReference Include="..\DmInABox.DungeonMaster\DmInABox.DungeonMaster.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

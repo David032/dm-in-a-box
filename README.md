@@ -45,4 +45,4 @@ PostgreSQL and real-model checks run only in CI. The proof uses manual tool invo
 
 The experimental Razor Pages host currently contains only sign-in and a rebuild status page. Its database configuration accepts the existing JDBC URL and separate credentials, but currently rejects JDBC URL parameters rather than silently ignoring them. It is not a playable replacement.
 
-The .NET foundation also contains an unconnected action queue with ordered submissions, retry and recovery, atomic narrative/effect commits, and correction audit. The worker and forum are not connected yet.
+The experimental action queue supports ordered submissions, retry and recovery, atomic narrative/effect commits, and correction audit. The .NET worker is disabled by default while the rebuild is incomplete; the forum is not connected yet. Do not enable the worker against a live campaign.
