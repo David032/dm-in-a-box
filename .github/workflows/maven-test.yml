@@ -50,7 +50,7 @@ jobs:
         env:
           PGPASSWORD: proof
         run: |
-          for db in proof_fresh proof_java proof_unmanaged proof_bad_flyway proof_queue proof_dm proof_worker; do
+          for db in proof_fresh proof_java proof_unmanaged proof_bad_flyway proof_queue proof_dm proof_worker proof_web; do
             createdb -h localhost -U postgres "$db"
           done
       - name: Create Java-managed database
@@ -79,7 +79,7 @@ jobs:
         run: dotnet test dotnet/DmInABox.sln --filter 'Category=Migration'
       - name: Verify authenticated Razor Pages and CSRF
         env:
-          DATABASE_URL: jdbc:postgresql://localhost:5432/proof_java
+          DATABASE_URL: jdbc:postgresql://localhost:5432/proof_web
           DATABASE_USER: postgres
           DATABASE_PASSWORD: proof
           APP_USERNAME: player
@@ -104,7 +104,28 @@ jobs:
             --data-urlencode "__RequestVerificationToken=$token" --data-urlencode "Username=$APP_USERNAME" \
             --data-urlencode "Password=$APP_PASSWORD" http://127.0.0.1:18081/Login)
           test "$status" = 302
-          test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies http://127.0.0.1:18081/)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies http://127.0.0.1:18081/)" = 302
+          curl -s -b /tmp/dm-cookies -c /tmp/dm-cookies http://127.0.0.1:18081/Setup > /tmp/dm-setup.html
+          token=$(grep -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-setup.html)
+          test -n "$token"
+          status=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies \
+            --data-urlencode "__RequestVerificationToken=$token" --data-urlencode 'CampaignName=Campaign' \
+            --data-urlencode 'CharacterName=Hero' --data-urlencode 'Species=Human' --data-urlencode 'ClassName=Fighter' \
+            --data-urlencode 'HitPoints=10' http://127.0.0.1:18081/Setup)
+          test "$status" = 302
+          curl -s -b /tmp/dm-cookies http://127.0.0.1:18081/ > /tmp/dm-forum.html
+          grep -q 'Campaign forum' /tmp/dm-forum.html
+          token=$(grep -m1 -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-forum.html)
+          for attempt in 1 2; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies \
+              --data-urlencode "__RequestVerificationToken=$token" --data-urlencode 'IdempotencyKey=duplicate' \
+              --data-urlencode 'PlayerContent=<script>alert(1)</script>' 'http://127.0.0.1:18081/?handler=Action')
+            test "$status" = 302
+          done
+          curl -s -b /tmp/dm-cookies http://127.0.0.1:18081/ > /tmp/dm-forum.html
+          grep -q '&lt;script&gt;' /tmp/dm-forum.html
+          test "$(grep -o 'data-action-id=' /tmp/dm-forum.html | wc -l)" = 2
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies http://127.0.0.1:18081/Status)" = 200
 
   dotnet-postgres:
     runs-on: ubuntu-latest

@@ -14,6 +14,7 @@ public static class Program
     public static async Task Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
         if (string.IsNullOrWhiteSpace(builder.Configuration["urls"]))
             builder.WebHost.UseUrls($"http://127.0.0.1:{WebSettings.ReadPort(builder.Configuration["PORT"])}");
         var credentials = new AccountCredentials(
@@ -23,6 +24,9 @@ public static class Program
             builder.Configuration["DATABASE_PASSWORD"]);
         builder.Services.AddSingleton(credentials);
         builder.Services.AddSingleton(NpgsqlDataSource.Create(connectionString));
+        builder.Services.AddSingleton(new CampaignTools(Path.Combine(AppContext.BaseDirectory, "srd")));
+        builder.Services.AddSingleton<ActionQueue>();
+        builder.Services.AddSingleton<CampaignStore>();
         if (WebSettings.ReadBoolean(builder.Configuration["CAMPAIGN_WORKER_ENABLED"], false))
         {
             var endpointText = builder.Configuration["OLLAMA_BASE_URL"] ?? "http://localhost:11434";
@@ -46,8 +50,6 @@ public static class Program
                 IChatClient client = new OllamaApiClient(http, model);
                 return metadataLogging ? new MetadataChatClient(client, services.GetRequiredService<ILogger<MetadataChatClient>>()) : client;
             });
-            builder.Services.AddSingleton(new CampaignTools(Path.Combine(AppContext.BaseDirectory, "srd")));
-            builder.Services.AddSingleton<ActionQueue>();
             builder.Services.AddSingleton<DungeonMasterService>();
             builder.Services.AddSingleton<IHostedService>(services => new CampaignWorker(
                 services.GetRequiredService<ActionQueue>(), services.GetRequiredService<DungeonMasterService>(),
