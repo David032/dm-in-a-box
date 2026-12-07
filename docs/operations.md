@@ -12,7 +12,7 @@ The Spring AI Ollama client uses `OLLAMA_CONNECT_TIMEOUT` (default `5s`) and `OL
 
 Inspect startup and processing errors with `docker compose logs app`; database and Ollama logs are available by service name. PostgreSQL schema changes are applied at startup by Flyway. Do not run multiple application replicas: startup recovery requeues transient `PROCESSING` actions for this single-instance deployment.
 
-The experimental .NET rebuild is not ready for production or cutover. For isolated evaluation only, `docker compose --env-file .env -f dotnet/compose.yml --profile bundled up --build -d` uses a separate Compose project and volumes and binds the host port to `127.0.0.1:8081`. The bundled profile starts Ollama and pulls `OLLAMA_MODEL` before starting the app. For an external endpoint, set `OLLAMA_BASE_URL`, provision the model there, and omit the bundled profile. The .NET worker is disabled unless `CAMPAIGN_WORKER_ENABLED=true`; do not enable it against a live campaign or reuse the Java database volume.
+The experimental .NET rebuild is not ready for production or cutover. For isolated evaluation only, `docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml --profile bundled up --build -d` uses a separate Compose project and volumes and binds the host port to `127.0.0.1:8081`. The bundled profile starts Ollama and pulls `OLLAMA_MODEL` before starting the app. For an external endpoint, set `OLLAMA_BASE_URL`, provision the model there, and omit the bundled profile. This isolated Compose deployment enables the worker by default; set `CAMPAIGN_WORKER_ENABLED=false` to disable it. The standalone .NET host defaults to disabled. Do not use the worker against a live campaign or reuse the Java database volume.
 
 The .NET HTTP timeout settings accept milliseconds (with `ms` or no suffix), `s`, `m`, `h`, `d`, or ISO-8601 durations, from 1 to 2,147,483,647 milliseconds. Smaller or larger values fail at startup rather than being silently changed.
 
@@ -55,19 +55,19 @@ Never use `docker compose down -v` unless you intend to delete the database and 
 The experimental Compose file uses a different database volume. Stop its app before backing up, and keep the dump outside the repository:
 
 ```powershell
-docker compose --env-file .env -f dotnet/compose.yml stop app
-docker compose --env-file .env -f dotnet/compose.yml exec -T db pg_dump -U campaign -d campaign -f /tmp/dotnet-campaign.sql
-docker compose --env-file .env -f dotnet/compose.yml cp db:/tmp/dotnet-campaign.sql .\dotnet-campaign.sql
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml stop app
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml exec -T db pg_dump -U campaign -d campaign -f /tmp/dotnet-campaign.sql
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml cp db:/tmp/dotnet-campaign.sql .\dotnet-campaign.sql
 ```
 
 To restore that experimental database, first stop its app and confirm the backup is the one you intend to restore. The following replaces the current experimental database and discards changes made since the backup:
 
 ```powershell
-docker compose --env-file .env -f dotnet/compose.yml cp .\dotnet-campaign.sql db:/tmp/dotnet-campaign.sql
-docker compose --env-file .env -f dotnet/compose.yml exec -T db dropdb -U campaign --if-exists campaign
-docker compose --env-file .env -f dotnet/compose.yml exec -T db createdb -U campaign -O campaign campaign
-docker compose --env-file .env -f dotnet/compose.yml exec -T db psql -U campaign -d campaign -v ON_ERROR_STOP=1 -f /tmp/dotnet-campaign.sql
-docker compose --env-file .env -f dotnet/compose.yml start app
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml cp .\dotnet-campaign.sql db:/tmp/dotnet-campaign.sql
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml exec -T db dropdb -U campaign --if-exists campaign
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml exec -T db createdb -U campaign -O campaign campaign
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml exec -T db psql -U campaign -d campaign -v ON_ERROR_STOP=1 -f /tmp/dotnet-campaign.sql
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml start app
 ```
 
 Sign in and check the character, recent posts and correction audit. A backup from a .NET-created database is not a Java rollback backup.

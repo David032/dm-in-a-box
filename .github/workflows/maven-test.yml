@@ -33,7 +33,7 @@ jobs:
           docker compose -f dotnet/compose.yml config --quiet
           docker compose -f dotnet/compose.yml --profile bundled config --quiet
           docker compose -f dotnet/compose.yml config --format json | jq -e \
-            '.name == "dm-in-a-box-dotnet" and .services.app.ports[0].host_ip == "127.0.0.1" and .services.app.environment.CAMPAIGN_WORKER_ENABLED == "false" and (.services | has("ollama") | not)'
+            '.name == "dm-in-a-box-dotnet" and .services.app.ports[0].host_ip == "127.0.0.1" and .services.app.environment.CAMPAIGN_WORKER_ENABLED == "true" and (.services | has("ollama") | not)'
           docker compose -f dotnet/compose.yml --profile bundled config --format json | jq -e \
             '.services.app.depends_on["ollama-pull"].condition == "service_completed_successfully" and .services["ollama-pull"].command[0] == "pull"'
 
