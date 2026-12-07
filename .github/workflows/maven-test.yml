@@ -77,6 +77,34 @@ jobs:
         env:
           PROOF_POSTGRES: Host=localhost;Database=proof;Username=postgres;Password=proof
         run: dotnet test dotnet/DmInABox.sln --filter 'Category=Migration'
+      - name: Verify authenticated Razor Pages and CSRF
+        env:
+          DATABASE_URL: jdbc:postgresql://localhost:5432/proof_java
+          DATABASE_USER: postgres
+          DATABASE_PASSWORD: proof
+          APP_USERNAME: player
+          APP_PASSWORD: ci-only-password-long
+          PORT: '18081'
+        run: |
+          dotnet run --no-launch-profile --project dotnet/src/DmInABox.Web > /tmp/dm-dotnet-web.log 2>&1 &
+          web_pid=$!
+          trap 'kill "$web_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/ || true)
+            if [ "$status" = 302 ]; then break; fi
+            if ! kill -0 "$web_pid" 2>/dev/null; then cat /tmp/dm-dotnet-web.log; exit 1; fi
+            sleep 2
+          done
+          test "$status" = 302
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18081/Login)" = 400
+          curl -s -c /tmp/dm-cookies http://127.0.0.1:18081/Login > /tmp/dm-login.html
+          token=$(grep -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-login.html)
+          test -n "$token"
+          status=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies -c /tmp/dm-cookies \
+            --data-urlencode "__RequestVerificationToken=$token" --data-urlencode "Username=$APP_USERNAME" \
+            --data-urlencode "Password=$APP_PASSWORD" http://127.0.0.1:18081/Login)
+          test "$status" = 302
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies http://127.0.0.1:18081/)" = 200
 
   dotnet-postgres:
     runs-on: ubuntu-latest
@@ -182,8 +210,6 @@ jobs:
           done
           curl -fsS http://localhost:11434/api/tags > /dev/null
           docker exec dm-ci-ollama ollama pull gemma4:e2b
-      - name: Run real-model gameplay and tool-calling check
-        run: mvn -B -Preal-model verify
       - name: Initialise proof journal schema
         env:
           PGPASSWORD: proof
@@ -194,6 +220,9 @@ jobs:
         env:
           PROOF_POSTGRES: Host=localhost;Database=proof;Username=postgres;Password=proof
         run: dotnet test dotnet/DmInABox.sln --filter 'Category=RealModel'
+      - name: Run real-model gameplay and tool-calling check
+        if: success() || failure()
+        run: mvn -B -Preal-model verify
       - name: Upload real-model test reports
         if: always()
         uses: actions/upload-artifact@v7

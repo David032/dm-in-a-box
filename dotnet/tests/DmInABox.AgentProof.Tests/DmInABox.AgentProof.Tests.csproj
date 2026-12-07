@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\DmInABox.AgentProof\DmInABox.AgentProof.csproj" />
     <ProjectReference Include="..\..\src\DmInABox.Foundation\DmInABox.Foundation.csproj" />
+    <ProjectReference Include="..\..\src\DmInABox.Web\DmInABox.Web.csproj" />
   </ItemGroup>
 
 </Project>
