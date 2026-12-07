@@ -32,3 +32,13 @@ This is a constrained first release, not a complete D&D rules engine. See [opera
 Requires Java 21 and Maven 3.9+. Run unit tests with `mvn test`. PostgreSQL integration tests are tagged `*IT` and are intentionally run in CI only with `mvn -Pintegration verify`; they use Testcontainers. CI separately provisions Ollama and runs the real-model check with `mvn -Preal-model verify`; do not run integration tests locally.
 
 The runnable container is built from the repository root with `docker compose build`. All new Java APIs and services include Javadoc. The CI workflow runs unit tests and PostgreSQL integration tests in separate jobs.
+
+### .NET rebuild proof
+
+The `dotnet` solution is an **experimental durability proof**, not a replacement for the Java application. The existing Compose deployment remains unchanged. It uses .NET 11, Microsoft Agent Framework 1.28.0, Microsoft.Extensions.AI 10.11.0, OllamaSharp 5.5.2 and Npgsql 11.0.0. Run its unit tests locally with:
+
+```sh
+dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres'
+```
+
+PostgreSQL and real-model checks run only in CI. The proof uses manual tool invocation with automatic agent invocation disabled; it records each model decision before executing a validated tool and reuses committed results. Its real-model checks use fixture tools, not the production dice and SRD implementations. CI must verify the model and database checks before this approach can be considered proven. The forum, campaign worker, production tools, migrations, deployment, cutover and rollback remain to be implemented; do not point this proof at a live campaign.

@@ -11,6 +11,47 @@ permissions:
   contents: read
 
 jobs:
+  dotnet-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Run .NET proof unit tests
+        run: dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres'
+
+  dotnet-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: proof
+          POSTGRES_DB: proof
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Initialise baseline schema
+        env:
+          PGPASSWORD: proof
+        run: |
+          psql -h localhost -U postgres -d proof -v ON_ERROR_STOP=1 -f src/main/resources/db/migration/V1__create_campaign_tables.sql
+          psql -h localhost -U postgres -d proof -v ON_ERROR_STOP=1 -f src/main/resources/db/migration/V2__model_steps.sql
+      - name: Run journal integration test
+        env:
+          PROOF_POSTGRES: Host=localhost;Database=proof;Username=postgres;Password=proof
+        run: dotnet test dotnet/DmInABox.sln --filter 'Category=Postgres'
+
   unit:
     runs-on: ubuntu-latest
     steps:
@@ -59,6 +100,9 @@ jobs:
           java-version: '21'
           distribution: temurin
           cache: maven
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
       - name: Start Ollama and provision the default model
         run: |
           docker run -d --name dm-ci-ollama -p 11434:11434 ollama/ollama:0.40.16
@@ -70,6 +114,8 @@ jobs:
           docker exec dm-ci-ollama ollama pull gemma4:e2b
       - name: Run real-model gameplay and tool-calling check
         run: mvn -B -Preal-model verify
+      - name: Run .NET real-model tool interception proof
+        run: dotnet test dotnet/DmInABox.sln --filter 'Category=RealModel'
       - name: Upload real-model test reports
         if: always()
         uses: actions/upload-artifact@v7
