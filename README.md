@@ -47,4 +47,4 @@ The experimental Razor Pages host includes sign-in, campaign setup, the forum, c
 
 The experimental action queue supports ordered submissions, retry and recovery, atomic narrative/effect commits, and correction audit. The .NET worker is disabled by default while the rebuild is incomplete. Do not enable it against a live campaign.
 
-An experimental image can be built with `docker build -f dotnet/Dockerfile -t dm-in-a-box-dotnet .`. It is not a supported Compose deployment or upgrade path; use an isolated test database only.
+An experimental, isolated Compose deployment is available with `docker compose --env-file .env -f dotnet/compose.yml --profile bundled up --build -d`. It listens on `127.0.0.1:8081` and uses separate volumes. The worker remains disabled by default; this is not a supported upgrade path and must not be used with a live campaign. For an external Ollama endpoint, set `OLLAMA_BASE_URL`, provision the configured model there, and omit `--profile bundled`.

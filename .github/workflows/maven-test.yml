@@ -22,6 +22,18 @@ jobs:
         run: dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres&Category!=Migration'
       - name: Build experimental .NET image
         run: docker build -f dotnet/Dockerfile -t dm-in-a-box-dotnet-ci .
+      - name: Validate isolated Compose profiles
+        env:
+          DATABASE_PASSWORD: ci-only-database-password
+          APP_USERNAME: player
+          APP_PASSWORD: ci-only-password-long
+        run: |
+          docker compose -f dotnet/compose.yml config --quiet
+          docker compose -f dotnet/compose.yml --profile bundled config --quiet
+          docker compose -f dotnet/compose.yml config --format json | jq -e \
+            '.name == "dm-in-a-box-dotnet" and .services.app.ports[0].host_ip == "127.0.0.1" and .services.app.environment.CAMPAIGN_WORKER_ENABLED == "false" and (.services | has("ollama") | not)'
+          docker compose -f dotnet/compose.yml --profile bundled config --format json | jq -e \
+            '.services.app.depends_on["ollama-pull"].condition == "service_completed_successfully" and .services["ollama-pull"].command[0] == "pull"'
 
   dotnet-migrations:
     runs-on: ubuntu-latest
@@ -52,7 +64,7 @@ jobs:
         env:
           PGPASSWORD: proof
         run: |
-          for db in proof_fresh proof_java proof_java_upgrade proof_unmanaged proof_bad_flyway proof_queue proof_dm proof_worker proof_web; do
+          for db in proof_fresh proof_java proof_java_upgrade proof_unmanaged proof_bad_flyway proof_queue proof_dm proof_worker proof_web proof_container; do
             createdb -h localhost -U postgres "$db"
           done
       - name: Create Java-managed database
@@ -84,10 +96,29 @@ jobs:
           APP_USERNAME: player
           APP_PASSWORD: ci-only-password-long
         run: mvn -B -Dtest=JavaUpgradeFixtureTest test
+      - name: Back up Java before upgrade
+        env:
+          PGPASSWORD: proof
+        run: pg_dump -h localhost -U postgres -Fc -f /tmp/dm-java-before-upgrade.dump proof_java_upgrade
       - name: Verify migration and Flyway compatibility
         env:
           PROOF_POSTGRES: Host=localhost;Database=proof;Username=postgres;Password=proof
         run: dotnet test dotnet/DmInABox.sln --filter 'Category=Migration'
+      - name: Restore pre-upgrade Java backup
+        env:
+          PGPASSWORD: proof
+        run: |
+          createdb -h localhost -U postgres proof_java_rollback
+          pg_restore -h localhost -U postgres -d proof_java_rollback --exit-on-error /tmp/dm-java-before-upgrade.dump
+      - name: Verify Java recovery after rollback
+        env:
+          JAVA_ROLLBACK_VERIFY: 'true'
+          DATABASE_URL: jdbc:postgresql://localhost:5432/proof_java_rollback
+          DATABASE_USER: postgres
+          DATABASE_PASSWORD: proof
+          APP_USERNAME: player
+          APP_PASSWORD: ci-only-password-long
+        run: mvn -B -Dtest=JavaRollbackVerificationTest test
       - name: Verify isolated backup and restore
         env:
           PGPASSWORD: proof
@@ -162,6 +193,22 @@ jobs:
           test "$(grep -o '<article class="post" data-action-id=' /tmp/dm-forum.html | wc -l)" = 2
           echo "Action deduplication and escaping verified"
           test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies http://127.0.0.1:18081/Status)" = 200
+      - name: Verify experimental image readiness
+        run: |
+          docker build -f dotnet/Dockerfile -t dm-in-a-box-dotnet-ci .
+          docker run -d --name dm-dotnet-web --network host \
+            -e ASPNETCORE_URLS=http://127.0.0.1:18082 \
+            -e DATABASE_URL=jdbc:postgresql://localhost:5432/proof_container \
+            -e DATABASE_USER=postgres -e DATABASE_PASSWORD=proof \
+            -e APP_USERNAME=player -e APP_PASSWORD=ci-only-password-long \
+            dm-in-a-box-dotnet-ci
+          trap 'result=$?; if [ "$result" -ne 0 ]; then docker logs dm-dotnet-web; fi; docker rm -f dm-dotnet-web >/dev/null' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18082/actuator/health > /dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:18082/actuator/health > /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18082/)" = 302
 
   dotnet-postgres:
     runs-on: ubuntu-latest

@@ -1,0 +1,71 @@
+name: dm-in-a-box-dotnet
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: dotnet/Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: jdbc:postgresql://db:5432/campaign
+      DATABASE_USER: campaign
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
+      APP_USERNAME: ${APP_USERNAME:?Set APP_USERNAME in .env}
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-gemma4:e2b}
+      OLLAMA_CONNECT_TIMEOUT: ${OLLAMA_CONNECT_TIMEOUT:-5s}
+      OLLAMA_READ_TIMEOUT: ${OLLAMA_READ_TIMEOUT:-5m}
+      CAMPAIGN_WORKER_ENABLED: ${CAMPAIGN_WORKER_ENABLED:-false}
+      CAMPAIGN_WORKER_POLL_DELAY: ${CAMPAIGN_WORKER_POLL_DELAY:-1500}
+      DM_AI_LOGGING_ENABLED: ${DM_AI_LOGGING_ENABLED:-false}
+    ports:
+      - "127.0.0.1:8081:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama-pull:
+        condition: service_completed_successfully
+        required: false
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: campaign
+      POSTGRES_USER: campaign
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
+    volumes:
+      - campaign_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U campaign -d campaign"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ollama:
+    profiles: [bundled]
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  ollama-pull:
+    profiles: [bundled]
+    image: ollama/ollama:latest
+    restart: "no"
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    command: ["pull", "${OLLAMA_MODEL:-gemma4:e2b}"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+volumes:
+  campaign_data:
+  ollama_data:

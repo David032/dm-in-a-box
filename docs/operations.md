@@ -12,7 +12,9 @@ The Spring AI Ollama client uses `OLLAMA_CONNECT_TIMEOUT` (default `5s`) and `OL
 
 Inspect startup and processing errors with `docker compose logs app`; database and Ollama logs are available by service name. PostgreSQL schema changes are applied at startup by Flyway. Do not run multiple application replicas: startup recovery requeues transient `PROCESSING` actions for this single-instance deployment.
 
-The experimental .NET rebuild is not ready for deployment or cutover. Its migration foundation recognises the original Flyway V1/V2 history without modifying it, and creates a separate history on empty databases. It rejects unknown or incomplete histories. Before any eventual upgrade, stop Java and take a verified backup; never run both workers against the same campaign. A new database created by the .NET foundation is not Flyway-managed, so do not start Java against it; restore a compatible backup for rollback instead.
+The experimental .NET rebuild is not ready for production or cutover. For isolated evaluation only, `docker compose --env-file .env -f dotnet/compose.yml --profile bundled up --build -d` uses a separate Compose project and volumes and binds the host port to `127.0.0.1:8081`. The bundled profile starts Ollama and pulls `OLLAMA_MODEL` before starting the app. For an external endpoint, set `OLLAMA_BASE_URL`, provision the model there, and omit the bundled profile. The .NET worker is disabled unless `CAMPAIGN_WORKER_ENABLED=true`; do not enable it against a live campaign or reuse the Java database volume.
+
+The migration foundation recognises the original Flyway V1/V2 history without modifying it, and creates a separate history on empty databases. It rejects unknown or incomplete histories. Before any eventual upgrade, stop Java and take a verified backup; never run both workers against the same campaign. A new database created by the .NET foundation is not Flyway-managed, so do not start Java against it; restore a compatible backup for rollback instead.
 
 ## Backup
 
