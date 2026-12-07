@@ -1,4 +1,5 @@
 using DmInABox.Foundation;
+using DmInABox.AgentProof;
 using Microsoft.Extensions.Hosting;
 using DungeonMasterService = DmInABox.DungeonMaster.DungeonMaster;
 
@@ -48,6 +49,8 @@ public sealed class CampaignWorker(ActionQueue queue, DungeonMasterService dunge
     {
         for (Exception? cause = failure; cause is not null; cause = cause.InnerException)
         {
+            if (cause is IncompatibleReplayException)
+                return "This action cannot be safely replayed. Stop .NET, restore the verified pre-upgrade backup and recover the action using Java before upgrading again.";
             var message = cause.Message;
             if (message.Contains("model", StringComparison.OrdinalIgnoreCase) &&
                 (message.Contains("not found", StringComparison.Ordinal) || message.Contains("404", StringComparison.Ordinal)))

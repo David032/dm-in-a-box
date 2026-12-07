@@ -89,6 +89,19 @@ public class DurableToolLoopTests
     }
 
     [Fact]
+    public async Task InvalidSavedDecisionFailsBeforeCallingModelOrTools()
+    {
+        var action = Guid.NewGuid();
+        var journal = new MemoryJournal();
+        journal.Steps[(action, 0)] = new ModelStep(null, [new ToolCall("id", "function", "rollDice", "not-json")]);
+        var model = new SequenceModel();
+        var tools = new RecordingTools(journal);
+        await Assert.ThrowsAsync<IncompatibleReplayException>(() => new DurableToolLoop(journal, model, tools).RunAsync(action));
+        Assert.Equal(0, model.Calls);
+        Assert.Equal(0, tools.Calls);
+    }
+
+    [Fact]
     public async Task RealDiceAndRulesReplayAfterInterruption()
     {
         var journal = new MemoryJournal();

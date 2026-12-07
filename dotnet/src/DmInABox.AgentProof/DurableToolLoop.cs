@@ -9,6 +9,10 @@ public sealed record ModelStep(string? Text, IReadOnlyList<ToolCall> Calls);
 /// <summary>A proposed tool call in the Java application's journal format.</summary>
 public sealed record ToolCall(string Id, string Type, string Name, string Arguments);
 
+/// <summary>Indicates that a saved action cannot be safely replayed by this application.</summary>
+public sealed class IncompatibleReplayException(string message, Exception? innerException = null)
+    : InvalidOperationException(message, innerException);
+
 /// <summary>Persists decisions and results independently of a model session.</summary>
 /// <remarks>Implementations must commit each write before returning and return the winning value on conflict.</remarks>
 public interface IDurableJournal
@@ -63,7 +67,14 @@ public sealed class DurableToolLoop(IDurableJournal journal, IModelDecisions mod
                 Validate(step, rolls, searches);
                 step = await journal.RecordStepAsync(actionId, round, step, cancellationToken);
             }
-            Validate(step, rolls, searches);
+            try
+            {
+                Validate(step, rolls, searches);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or JsonException)
+            {
+                throw new IncompatibleReplayException("The saved model step cannot be safely replayed.", exception);
+            }
             rolls += step.Calls.Count(c => c.Name == "rollDice");
             searches += step.Calls.Count(c => c.Name == "searchRules");
             if (step.Calls.Count == 0)
@@ -103,7 +114,7 @@ public sealed class DurableToolLoop(IDurableJournal journal, IModelDecisions mod
 
     internal static void Validate(ModelStep step, int rolls, int searches)
     {
-        if (step.Calls is null || step.Calls.Count > 8 || step.Text?.Length > 5000 ||
+        if (step.Calls is null || step.Calls.Count > 8 || step.Calls.Any(call => call is null) || step.Text?.Length > 5000 ||
             (step.Calls.Count == 0 && string.IsNullOrWhiteSpace(step.Text)))
             throw new InvalidOperationException("Invalid model step.");
         if (rolls + step.Calls.Count(c => c.Name == "rollDice") > 4 ||

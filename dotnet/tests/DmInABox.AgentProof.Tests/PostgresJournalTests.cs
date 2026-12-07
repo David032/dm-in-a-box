@@ -48,6 +48,6 @@ public class PostgresJournalTests
             setupLegacy.Parameters.AddWithValue("campaign", campaign);
             await setupLegacy.ExecuteNonQueryAsync();
         }
-        await Assert.ThrowsAsync<InvalidOperationException>(() => journal.EnsureReplaySafeAsync(legacy, default));
+        await Assert.ThrowsAsync<IncompatibleReplayException>(() => journal.EnsureReplaySafeAsync(legacy, default));
     }
 }

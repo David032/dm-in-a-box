@@ -88,7 +88,7 @@ jobs:
         run: |
           dotnet run --no-launch-profile --project dotnet/src/DmInABox.Web > /tmp/dm-dotnet-web.log 2>&1 &
           web_pid=$!
-          trap 'kill "$web_pid" 2>/dev/null || true' EXIT
+          trap 'result=$?; if [ "$result" -ne 0 ]; then cat /tmp/dm-dotnet-web.log; fi; kill "$web_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 60); do
             status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/ || true)
             if [ "$status" = 302 ]; then break; fi
@@ -96,6 +96,7 @@ jobs:
             sleep 2
           done
           test "$status" = 302
+          echo "Anonymous access redirected"
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18081/Login)" = 400
           curl -s -c /tmp/dm-cookies http://127.0.0.1:18081/Login > /tmp/dm-login.html
           token=$(grep -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-login.html)
@@ -104,7 +105,9 @@ jobs:
             --data-urlencode "__RequestVerificationToken=$token" --data-urlencode "Username=$APP_USERNAME" \
             --data-urlencode "Password=$APP_PASSWORD" http://127.0.0.1:18081/Login)
           test "$status" = 302
+          echo "Sign-in succeeded"
           test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies http://127.0.0.1:18081/)" = 302
+          echo "Setup redirect succeeded"
           curl -s -b /tmp/dm-cookies -c /tmp/dm-cookies http://127.0.0.1:18081/Setup > /tmp/dm-setup.html
           token=$(grep -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-setup.html)
           test -n "$token"
@@ -113,8 +116,10 @@ jobs:
             --data-urlencode 'CharacterName=Hero' --data-urlencode 'Species=Human' --data-urlencode 'ClassName=Fighter' \
             --data-urlencode 'HitPoints=10' http://127.0.0.1:18081/Setup)
           test "$status" = 302
+          echo "Setup submitted"
           curl -s -b /tmp/dm-cookies http://127.0.0.1:18081/ > /tmp/dm-forum.html
           grep -q 'Campaign forum' /tmp/dm-forum.html
+          echo "Forum loaded"
           token=$(grep -m1 -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-forum.html)
           for attempt in 1 2; do
             status=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies \
@@ -122,9 +127,11 @@ jobs:
               --data-urlencode 'PlayerContent=<script>alert(1)</script>' 'http://127.0.0.1:18081/?handler=Action')
             test "$status" = 302
           done
+          echo "Duplicate action submitted"
           curl -s -b /tmp/dm-cookies http://127.0.0.1:18081/ > /tmp/dm-forum.html
           grep -q '&lt;script&gt;' /tmp/dm-forum.html
           test "$(grep -o 'data-action-id=' /tmp/dm-forum.html | wc -l)" = 2
+          echo "Action deduplication and escaping verified"
           test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies http://127.0.0.1:18081/Status)" = 200
 
   dotnet-postgres:

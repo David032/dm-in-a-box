@@ -28,7 +28,7 @@ public sealed class PostgresJournal(NpgsqlDataSource dataSource) : IDurableJourn
             """);
         command.Parameters.AddWithValue("action", actionId);
         if ((bool)(await command.ExecuteScalarAsync(cancellationToken))!)
-            throw new InvalidOperationException("An unfinished legacy action requires recovery using Java before migration.");
+            throw new IncompatibleReplayException("An unfinished legacy action requires recovery using Java before migration.");
     }
 
     /// <inheritdoc />
@@ -44,11 +44,11 @@ public sealed class PostgresJournal(NpgsqlDataSource dataSource) : IDurableJourn
         try
         {
             return JsonSerializer.Deserialize<ModelStep>(value, JsonOptions)
-                ?? throw new InvalidOperationException("The saved model step is empty; recover the action using Java.");
+                ?? throw new IncompatibleReplayException("The saved model step is empty; recover the action using Java.");
         }
         catch (JsonException exception)
         {
-            throw new InvalidOperationException("The saved model step is incompatible; recover the action using Java.", exception);
+            throw new IncompatibleReplayException("The saved model step is incompatible; recover the action using Java.", exception);
         }
     }
 

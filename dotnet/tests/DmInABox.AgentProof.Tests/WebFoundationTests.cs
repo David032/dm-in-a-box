@@ -1,10 +1,21 @@
 using DmInABox.Web;
+using DmInABox.AgentProof;
 using Npgsql;
 
 namespace DmInABox.AgentProof.Tests;
 
 public class WebFoundationTests
 {
+    [Fact]
+    public void IncompatibleReplayProvidesSafeRecoveryInstructionsWithoutExceptionDetails()
+    {
+        var message = CampaignWorker.FailureMessage(new IncompatibleReplayException("private campaign text"));
+        Assert.Contains("Stop .NET", message);
+        Assert.Contains("backup", message);
+        Assert.Contains("Java", message);
+        Assert.DoesNotContain("private campaign text", message);
+    }
+
     [Theory]
     [InlineData(null, "1234567890123456")]
     [InlineData(" ", "1234567890123456")]
