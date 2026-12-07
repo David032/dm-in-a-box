@@ -1,0 +1,158 @@
+@page
+@model DmInABox.Web.Pages.IndexModel
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>@Model.Campaign.Name - DM in a Box</title>
+    <style>
+        body { max-width: 1050px; margin: auto; padding: 1.5rem; font: 1rem/1.5 system-ui, sans-serif; }
+        .post { border-left: .25rem solid #73849a; padding-left: 1rem; margin: 1.5rem 0; }
+        .status { font-size: .85rem; text-transform: uppercase; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; }
+        .error { color: #b42318; } input, button, textarea, select { box-sizing: border-box; margin: .4rem 0 1rem; padding: .6rem; }
+        textarea, input:not([type=hidden]) { width: 100%; } article { padding: .7rem; border: 1px solid #ccc; }
+    </style>
+</head>
+<body>
+<header>
+    <strong>@Model.Campaign.Name</strong>
+    <nav><a href="#rules">Rules lookup</a> | <a href="#corrections">Correct state</a>
+        <form method="post" asp-page-handler="Logout"><button type="submit">Sign out</button></form>
+    </nav>
+</header>
+<main>
+    @if (Model.Error is not null) { <p class="error" role="alert">@Model.Error</p> }
+    @if (!Model.WorkerEnabled) { <p role="status">The campaign worker is disabled, so actions will remain pending. Enable it in the deployment configuration to process them.</p> }
+    <section>
+        <h2>Character</h2>
+        <div class="grid">
+            <p><strong>Name</strong><br>@Model.Campaign.Character.Name</p>
+            <p><strong>Species / class</strong><br>@Model.Campaign.Character.Species / @Model.Campaign.Character.ClassName</p>
+            <p><strong>Level</strong><br>@Model.Campaign.Character.Level</p>
+            <p><strong>Hit points</strong><br><span data-hit-points>@Model.Campaign.Character.HitPoints</span> / @Model.Campaign.Character.MaxHitPoints</p>
+            <p><strong>Encounter</strong><br><span data-encounter>@Model.Campaign.EncounterState</span></p>
+        </div>
+        <p><strong>Inventory:</strong> <span data-inventory>@(Model.Campaign.Character.Inventory.Count > 0 ? string.Join(", ", Model.Campaign.Character.Inventory) : "Empty")</span></p>
+        <details><summary>Campaign facts</summary><ul data-facts>
+            @foreach (var fact in Model.Campaign.Facts) { <li><strong>@fact.Key</strong>: @fact.Value</li> }
+        </ul></details>
+    </section>
+    <section id="rules">
+        <h2>Local SRD rules lookup</h2>
+        <form method="get"><label for="q">Search rules</label>
+            <input id="q" name="q" value="@Model.Q" maxlength="300"><button type="submit">Search local rules</button>
+        </form>
+        @foreach (var hit in Model.RuleHits) { <article><strong>@hit.Source - @hit.Heading</strong><p>@hit.Excerpt</p></article> }
+        @if (!string.IsNullOrWhiteSpace(Model.Q) && Model.RuleHits.Count == 0) { <p>No local passage matched that query.</p> }
+    </section>
+    <section>
+        <h2>Campaign forum</h2>
+        @foreach (var post in Model.Campaign.Posts)
+        {
+            <article class="post" data-action-id="@post.ActionId">
+                <p><strong>@(post.Author == "PLAYER" ? "You" : "Dungeon Master")</strong> <small>@post.CreatedAt</small></p>
+                <p>@post.Content</p><p class="status" data-status>@post.Status</p>
+                <p data-response>@post.Response</p><p class="error" data-failure>@post.FailureMessage</p>
+                <details data-tools hidden="@(post.Tools.Count == 0 ? "hidden" : null)">
+                    <summary>Dice and tool journal</summary><ul>
+                    @foreach (var entry in post.Tools) { <li><strong>@entry.ToolType</strong> @entry.Request <pre>@entry.Result</pre></li> }
+                    </ul>
+                </details>
+                @if (post.Status == "FAILED")
+                {
+                    <form method="post" asp-page-handler="Retry" data-retry>
+                        <input type="hidden" name="ActionId" value="@post.ActionId">
+                        <button type="submit">Retry this action</button>
+                    </form>
+                }
+            </article>
+        }
+        <form method="post" asp-page-handler="Action">
+            <input type="hidden" name="IdempotencyKey" value="@Guid.NewGuid()">
+            <label for="content">What do you do?</label>
+            <textarea id="content" name="PlayerContent" maxlength="4000" rows="4" required></textarea>
+            <button type="submit">Post action</button>
+        </form>
+    </section>
+    <section id="corrections">
+        <h2>Correct campaign state</h2>
+        <p>Corrections are queued in order and recorded in the audit below.</p>
+        <form method="post" asp-page-handler="Correction">
+            <input type="hidden" name="IdempotencyKey" value="@Guid.NewGuid()">
+            <label for="field">Field</label><select id="field" name="Field">
+                <option value="hitPoints">Hit points</option><option value="inventory">Inventory (comma-separated)</option>
+                <option value="encounterState">Encounter state</option>
+            </select>
+            <label for="value">Correct value</label><input id="value" name="Value" maxlength="500" required>
+            <label for="reason">Why should this be corrected?</label><input id="reason" name="Reason" maxlength="500" required>
+            <button type="submit">Queue correction</button>
+        </form>
+        <details data-correction-audit><summary>Correction audit</summary><ul data-corrections>
+            @foreach (var correction in Model.Campaign.Corrections) { <li>#@correction.Sequence @correction.FieldName: @correction.OldValue to @correction.NewValue</li> }
+        </ul></details>
+    </section>
+</main>
+<script>
+    async function refreshCampaignStatus() {
+        try {
+            const response = await fetch('/Status', { headers: { Accept: 'application/json' } });
+            if (!response.ok) return;
+            const campaign = await response.json();
+            for (const post of campaign.posts) {
+                const card = document.querySelector(`[data-action-id="${post.actionId}"]`);
+                if (!card) continue;
+                card.querySelector('[data-status]').textContent = post.status;
+                card.querySelector('[data-response]').textContent = post.response || '';
+                card.querySelector('[data-failure]').textContent = post.failureMessage || '';
+                const details = card.querySelector('[data-tools]');
+                details.hidden = !post.tools.length;
+                const entries = details.querySelector('ul');
+                entries.replaceChildren();
+                for (const entry of post.tools) {
+                    const item = document.createElement('li');
+                    const type = document.createElement('strong');
+                    type.textContent = entry.toolType;
+                    const result = document.createElement('pre');
+                    result.textContent = entry.result;
+                    item.append(type, document.createTextNode(` ${entry.request} `), result);
+                    entries.append(item);
+                }
+                let retry = card.querySelector('[data-retry]');
+                if (post.status === 'FAILED' && !retry) {
+                    retry = document.createElement('form');
+                    retry.method = 'post';
+                    retry.action = '/?handler=Retry';
+                    retry.dataset.retry = '';
+                    const id = document.createElement('input');
+                    id.type = 'hidden'; id.name = 'ActionId'; id.value = post.actionId;
+                    const token = document.querySelector('input[name="__RequestVerificationToken"]').cloneNode();
+                    const button = document.createElement('button');
+                    button.type = 'submit'; button.textContent = 'Retry this action';
+                    retry.append(id, token, button);
+                    card.append(retry);
+                } else if (post.status !== 'FAILED' && retry) retry.remove();
+            }
+            document.querySelector('[data-hit-points]').textContent = campaign.character.hitPoints;
+            document.querySelector('[data-encounter]').textContent = campaign.encounterState;
+            document.querySelector('[data-inventory]').textContent = campaign.character.inventory.join(', ') || 'Empty';
+            const facts = document.querySelector('[data-facts]');
+            facts.replaceChildren();
+            for (const [key, value] of Object.entries(campaign.facts)) {
+                const item = document.createElement('li');
+                const name = document.createElement('strong'); name.textContent = key;
+                item.append(name, document.createTextNode(`: ${value}`)); facts.append(item);
+            }
+            const corrections = document.querySelector('[data-corrections]');
+            corrections.replaceChildren();
+            for (const correction of campaign.corrections) {
+                const item = document.createElement('li');
+                item.textContent = `#${correction.sequence} ${correction.fieldName}: ${correction.oldValue} to ${correction.newValue}`;
+                corrections.append(item);
+            }
+        } catch (error) { console.warn('Campaign status polling failed.', error); }
+    }
+    window.setInterval(refreshCampaignStatus, 5000);
+</script>
+</body>
+</html>

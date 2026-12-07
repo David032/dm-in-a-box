@@ -1,0 +1,19 @@
+@page
+@model DmInABox.Web.Pages.LoginModel
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in - DM in a Box</title></head>
+<body>
+<main>
+    <h1>Sign in</h1>
+    @if (Model.InvalidCredentials) { <p role="alert">Invalid username or password.</p> }
+    <form method="post">
+        <label asp-for="Username">Username</label>
+        <input asp-for="Username" autocomplete="username" required>
+        <label asp-for="Password">Password</label>
+        <input asp-for="Password" type="password" autocomplete="current-password" required>
+        <button type="submit">Sign in</button>
+    </form>
+</main>
+</body>
+</html>

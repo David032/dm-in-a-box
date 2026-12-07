@@ -11,6 +11,295 @@ permissions:
   contents: read
 
 jobs:
+  dotnet-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Run .NET proof unit tests
+        run: dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres&Category!=Migration'
+      - name: Run forum polling unit tests
+        run: node --test dotnet/tests/web-polling.test.cjs
+      - name: Verify default and Java Compose configuration
+        run: node --test dotnet/tests/compose-config.test.cjs
+      - name: Build experimental .NET image
+        run: docker build -f dotnet/Dockerfile -t dm-in-a-box-dotnet-ci .
+      - name: Validate isolated Compose profiles
+        env:
+          DATABASE_PASSWORD: ci-only-database-password
+          APP_USERNAME: player
+          APP_PASSWORD: ci-only-password-long
+        run: |
+          docker compose -f dotnet/compose.yml config --quiet
+          docker compose -f dotnet/compose.yml --profile bundled config --quiet
+          docker compose -f dotnet/compose.yml config --format json | jq -e \
+            '.name == "dm-in-a-box-dotnet" and .services.app.ports[0].host_ip == "127.0.0.1" and .services.app.environment.CAMPAIGN_WORKER_ENABLED == "true" and (.services | has("ollama") | not)'
+          docker compose -f dotnet/compose.yml --profile bundled config --format json | jq -e \
+            '.services.app.depends_on["ollama-pull"].condition == "service_completed_successfully" and .services["ollama-pull"].command[0] == "pull"'
+
+  dotnet-migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: proof
+          POSTGRES_DB: proof
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+      - name: Create isolated databases
+        env:
+          PGPASSWORD: proof
+        run: |
+          for db in proof_fresh proof_java proof_java_upgrade proof_unmanaged proof_bad_flyway proof_queue proof_dm proof_worker proof_legacy proof_web proof_container; do
+            createdb -h localhost -U postgres "$db"
+          done
+      - name: Create Java-managed database
+        env:
+          DATABASE_URL: jdbc:postgresql://localhost:5432/proof_java
+          DATABASE_USER: postgres
+          DATABASE_PASSWORD: proof
+          APP_USERNAME: player
+          APP_PASSWORD: ci-only-password-long
+          CAMPAIGN_WORKER_ENABLED: 'false'
+          PORT: '18080'
+        run: |
+          mvn -B spring-boot:run > /tmp/dm-java-migration.log 2>&1 &
+          java_pid=$!
+          trap 'kill "$java_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 120); do
+            if curl -fsS http://localhost:18080/actuator/health > /dev/null; then exit 0; fi
+            if ! kill -0 "$java_pid" 2>/dev/null; then cat /tmp/dm-java-migration.log; exit 1; fi
+            sleep 2
+          done
+          cat /tmp/dm-java-migration.log
+          exit 1
+      - name: Create interrupted Java gameplay fixture
+        env:
+          JAVA_UPGRADE_FIXTURE: 'true'
+          DATABASE_URL: jdbc:postgresql://localhost:5432/proof_java_upgrade
+          DATABASE_USER: postgres
+          DATABASE_PASSWORD: proof
+          APP_USERNAME: player
+          APP_PASSWORD: ci-only-password-long
+        run: mvn -B -Dtest=JavaUpgradeFixtureTest test
+      - name: Back up Java before upgrade
+        env:
+          PGPASSWORD: proof
+        run: pg_dump -h localhost -U postgres -Fc -f /tmp/dm-java-before-upgrade.dump proof_java_upgrade
+      - name: Verify migration and Flyway compatibility
+        env:
+          PROOF_POSTGRES: Host=localhost;Database=proof;Username=postgres;Password=proof
+        run: dotnet test dotnet/DmInABox.sln --filter 'Category=Migration'
+      - name: Restore pre-upgrade Java backup
+        env:
+          PGPASSWORD: proof
+        run: |
+          createdb -h localhost -U postgres proof_java_rollback
+          pg_restore -h localhost -U postgres -d proof_java_rollback --exit-on-error /tmp/dm-java-before-upgrade.dump
+      - name: Verify Java recovery after rollback
+        env:
+          JAVA_ROLLBACK_VERIFY: 'true'
+          DATABASE_URL: jdbc:postgresql://localhost:5432/proof_java_rollback
+          DATABASE_USER: postgres
+          DATABASE_PASSWORD: proof
+          APP_USERNAME: player
+          APP_PASSWORD: ci-only-password-long
+        run: mvn -B -Dtest=JavaRollbackVerificationTest test
+      - name: Verify isolated backup and restore
+        env:
+          PGPASSWORD: proof
+        run: |
+          pg_dump -h localhost -U postgres -Fc -f /tmp/dm-proof.dump proof_queue
+          createdb -h localhost -U postgres proof_restored
+          pg_restore -h localhost -U postgres -d proof_restored --exit-on-error /tmp/dm-proof.dump
+          query="SELECT 'campaign', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM campaign t
+          UNION ALL SELECT 'character_sheet', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM character_sheet t
+          UNION ALL SELECT 'campaign_action', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM campaign_action t
+          UNION ALL SELECT 'campaign_post', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM campaign_post t
+          UNION ALL SELECT 'action_journal', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM action_journal t
+          UNION ALL SELECT 'character_correction', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM character_correction t
+          UNION ALL SELECT 'action_model_step', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM action_model_step t
+          UNION ALL SELECT 'dm_schema_history', md5(coalesce(string_agg(row_to_json(t)::text, E'\n' ORDER BY row_to_json(t)::text), '')) FROM dm_schema_history t ORDER BY 1"
+          psql -h localhost -U postgres -d proof_queue -v ON_ERROR_STOP=1 -Atc "$query" > /tmp/dm-original-checksums
+          psql -h localhost -U postgres -d proof_restored -v ON_ERROR_STOP=1 -Atc "$query" > /tmp/dm-restored-checksums
+          diff -u /tmp/dm-original-checksums /tmp/dm-restored-checksums
+      - name: Verify authenticated Razor Pages and CSRF
+        env:
+          DATABASE_URL: jdbc:postgresql://localhost:5432/proof_web?sslmode=disable
+          DATABASE_USER: postgres
+          DATABASE_PASSWORD: proof
+          APP_USERNAME: player
+          APP_PASSWORD: ci-only-password-long
+          PORT: '18081'
+        run: |
+          dotnet run --no-launch-profile --project dotnet/src/DmInABox.Web > /tmp/dm-dotnet-web.log 2>&1 &
+          web_pid=$!
+          trap 'result=$?; if [ "$result" -ne 0 ]; then cat /tmp/dm-dotnet-web.log; fi; kill "$web_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/ || true)
+            if [ "$status" = 302 ]; then break; fi
+            if ! kill -0 "$web_pid" 2>/dev/null; then cat /tmp/dm-dotnet-web.log; exit 1; fi
+            sleep 2
+          done
+          test "$status" = 302
+          echo "Anonymous access redirected"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18081/Login)" = 400
+          curl -s -c /tmp/dm-cookies http://127.0.0.1:18081/Login > /tmp/dm-login.html
+          token=$(grep -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-login.html)
+          test -n "$token"
+          status=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies -c /tmp/dm-cookies \
+            --data-urlencode "__RequestVerificationToken=$token" --data-urlencode "Username=$APP_USERNAME" \
+            --data-urlencode "Password=$APP_PASSWORD" http://127.0.0.1:18081/Login)
+          test "$status" = 302
+          echo "Sign-in succeeded"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies http://127.0.0.1:18081/)" = 302
+          echo "Setup redirect succeeded"
+          curl -s -b /tmp/dm-cookies -c /tmp/dm-cookies http://127.0.0.1:18081/Setup > /tmp/dm-setup.html
+          token=$(grep -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-setup.html)
+          test -n "$token"
+          status=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies \
+            --data-urlencode "__RequestVerificationToken=$token" --data-urlencode 'CampaignName=Campaign' \
+            --data-urlencode 'CharacterName=Hero' --data-urlencode 'Species=Human' --data-urlencode 'ClassName=Fighter' \
+            --data-urlencode 'HitPoints=10' http://127.0.0.1:18081/Setup)
+          test "$status" = 302
+          echo "Setup submitted"
+          curl -s -b /tmp/dm-cookies http://127.0.0.1:18081/ > /tmp/dm-forum.html
+          grep -q 'Campaign forum' /tmp/dm-forum.html
+          grep -q 'campaign worker is disabled' /tmp/dm-forum.html
+          echo "Forum loaded"
+          token=$(grep -m1 -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-forum.html)
+          for attempt in 1 2; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies \
+              --data-urlencode "__RequestVerificationToken=$token" --data-urlencode 'IdempotencyKey=duplicate' \
+              --data-urlencode 'PlayerContent=<script>alert(1)</script>' 'http://127.0.0.1:18081/?handler=Action')
+            test "$status" = 302
+          done
+          echo "Duplicate action submitted"
+          curl -s -b /tmp/dm-cookies http://127.0.0.1:18081/ > /tmp/dm-forum.html
+          grep -q '&lt;script&gt;' /tmp/dm-forum.html
+          test "$(grep -o '<article class="post" data-action-id=' /tmp/dm-forum.html | wc -l)" = 2
+          echo "Action deduplication and escaping verified"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-cookies http://127.0.0.1:18081/Status)" = 200
+      - name: Verify .NET image readiness
+        run: |
+          docker build -f dotnet/Dockerfile -t dm-in-a-box-dotnet-ci .
+          docker image inspect dm-in-a-box-dotnet-ci --format '{{json .Config.Env}}' | jq -e 'index("CAMPAIGN_WORKER_ENABLED=true") != null'
+          docker run -d --name dm-dotnet-web --network host \
+            -e ASPNETCORE_URLS=http://127.0.0.1:18082 \
+            -e DATABASE_URL=jdbc:postgresql://localhost:5432/proof_container \
+            -e DATABASE_USER=postgres -e DATABASE_PASSWORD=proof \
+            -e APP_USERNAME=player -e APP_PASSWORD=ci-only-password-long \
+            dm-in-a-box-dotnet-ci
+          trap 'result=$?; if [ "$result" -ne 0 ]; then docker logs dm-dotnet-web; fi; docker rm -f dm-dotnet-web >/dev/null' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18082/actuator/health > /dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:18082/actuator/health > /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18082/)" = 302
+
+  dotnet-default-compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      APP_USERNAME: player
+      APP_PASSWORD: ci-only-password-long
+      DATABASE_PASSWORD: ci-only-database-password
+      OLLAMA_MODEL: gemma4:e2b
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify default Compose provisioning and worker
+        run: |
+          set -eu
+          compose() { docker compose -p dm-default-compose-ci -f docker-compose.yml "$@"; }
+          trap 'result=$?; if [ "$result" -ne 0 ]; then compose logs --no-color; fi; compose down -v; exit "$result"' EXIT
+          compose up --build -d
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/actuator/health > /dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/actuator/health > /dev/null
+          compose exec -T ollama ollama list | grep -F "$OLLAMA_MODEL"
+          test "$(compose exec -T db psql -U campaign -d campaign -Atc 'SELECT count(*) FROM dm_schema_history')" = 2
+          curl -fsS -c /tmp/dm-compose-cookies http://127.0.0.1:8080/Login > /tmp/dm-compose-login.html
+          token=$(grep -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-compose-login.html)
+          test -n "$token"
+          status=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-compose-cookies -c /tmp/dm-compose-cookies \
+            --data-urlencode "__RequestVerificationToken=$token" --data-urlencode "Username=$APP_USERNAME" \
+            --data-urlencode "Password=$APP_PASSWORD" http://127.0.0.1:8080/Login)
+          test "$status" = 302
+          curl -fsS -b /tmp/dm-compose-cookies http://127.0.0.1:8080/Setup > /tmp/dm-compose-setup.html
+          token=$(grep -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-compose-setup.html)
+          status=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-compose-cookies \
+            --data-urlencode "__RequestVerificationToken=$token" --data-urlencode 'CampaignName=Campaign' \
+            --data-urlencode 'CharacterName=Hero' --data-urlencode 'Species=Human' --data-urlencode 'ClassName=Fighter' \
+            --data-urlencode 'HitPoints=10' http://127.0.0.1:8080/Setup)
+          test "$status" = 302
+          curl -fsS -b /tmp/dm-compose-cookies http://127.0.0.1:8080/ > /tmp/dm-compose-forum.html
+          token=$(grep -m1 -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-compose-forum.html)
+          status=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/dm-compose-cookies \
+            --data-urlencode "__RequestVerificationToken=$token" --data-urlencode 'IdempotencyKey=compose-correction' \
+            --data-urlencode 'Field=hitPoints' --data-urlencode 'Value=9' --data-urlencode 'Reason=CI check' \
+            'http://127.0.0.1:8080/?handler=Correction')
+          test "$status" = 302
+          for attempt in $(seq 1 30); do
+            status=$(compose exec -T db psql -U campaign -d campaign -Atc "SELECT status FROM campaign_action WHERE idempotency_key='compose-correction'")
+            if [ "$status" = COMPLETED ]; then break; fi
+            if [ "$status" = FAILED ]; then exit 1; fi
+            sleep 2
+          done
+          test "$status" = COMPLETED
+          test "$(compose exec -T db psql -U campaign -d campaign -Atc 'SELECT hit_points FROM character_sheet')" = 9
+
+  dotnet-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: proof
+          POSTGRES_DB: proof
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Initialise baseline schema
+        env:
+          PGPASSWORD: proof
+        run: |
+          psql -h localhost -U postgres -d proof -v ON_ERROR_STOP=1 -f src/main/resources/db/migration/V1__create_campaign_tables.sql
+          psql -h localhost -U postgres -d proof -v ON_ERROR_STOP=1 -f src/main/resources/db/migration/V2__model_steps.sql
+      - name: Run journal integration test
+        env:
+          PROOF_POSTGRES: Host=localhost;Database=proof;Username=postgres;Password=proof
+        run: dotnet test dotnet/DmInABox.sln --filter 'Category=Postgres'
+
   unit:
     runs-on: ubuntu-latest
     steps:
@@ -51,6 +340,19 @@ jobs:
     runs-on: ubuntu-latest
     needs: unit
     timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: proof
+          POSTGRES_DB: proof
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v7
       - name: Set up Java 21
@@ -59,6 +361,9 @@ jobs:
           java-version: '21'
           distribution: temurin
           cache: maven
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
       - name: Start Ollama and provision the default model
         run: |
           docker run -d --name dm-ci-ollama -p 11434:11434 ollama/ollama:0.40.16
@@ -68,7 +373,20 @@ jobs:
           done
           curl -fsS http://localhost:11434/api/tags > /dev/null
           docker exec dm-ci-ollama ollama pull gemma4:e2b
+      - name: Initialise proof journal schema
+        env:
+          PGPASSWORD: proof
+        run: |
+          createdb -h localhost -U postgres proof_gameplay
+          psql -h localhost -U postgres -d proof -v ON_ERROR_STOP=1 -f src/main/resources/db/migration/V1__create_campaign_tables.sql
+          psql -h localhost -U postgres -d proof -v ON_ERROR_STOP=1 -f src/main/resources/db/migration/V2__model_steps.sql
+      - name: Run .NET real-model tool interception proof
+        env:
+          PROOF_POSTGRES: Host=localhost;Database=proof;Username=postgres;Password=proof
+          PROOF_GAMEPLAY_POSTGRES: Host=localhost;Database=proof_gameplay;Username=postgres;Password=proof
+        run: dotnet test dotnet/DmInABox.sln --filter 'Category=RealModel'
       - name: Run real-model gameplay and tool-calling check
+        if: success() || failure()
         run: mvn -B -Preal-model verify
       - name: Upload real-model test reports
         if: always()

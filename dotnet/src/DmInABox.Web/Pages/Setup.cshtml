@@ -1,0 +1,21 @@
+@page
+@model DmInABox.Web.Pages.SetupModel
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Create your solo campaign</title></head>
+<body>
+<main>
+    <h1>Start a solo campaign</h1>
+    <p>Set up your level-one character. Your campaign stays private to this installation.</p>
+    <div asp-validation-summary="All" role="alert"></div>
+    <form method="post">
+        <label asp-for="CampaignName">Campaign name</label><input asp-for="CampaignName" maxlength="100" required>
+        <label asp-for="CharacterName">Character name</label><input asp-for="CharacterName" maxlength="100" required>
+        <label asp-for="Species">Species</label><input asp-for="Species" maxlength="80" required>
+        <label asp-for="ClassName">Class</label><input asp-for="ClassName" maxlength="80" required>
+        <label asp-for="HitPoints">Starting hit points</label><input asp-for="HitPoints" type="number" min="1" max="1000" required>
+        <button type="submit">Create campaign</button>
+    </form>
+</main>
+</body>
+</html>
