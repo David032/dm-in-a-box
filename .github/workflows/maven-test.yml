@@ -52,7 +52,7 @@ jobs:
         env:
           PGPASSWORD: proof
         run: |
-          for db in proof_fresh proof_java proof_unmanaged proof_bad_flyway proof_queue proof_dm proof_worker proof_web; do
+          for db in proof_fresh proof_java proof_java_upgrade proof_unmanaged proof_bad_flyway proof_queue proof_dm proof_worker proof_web; do
             createdb -h localhost -U postgres "$db"
           done
       - name: Create Java-managed database
@@ -75,6 +75,15 @@ jobs:
           done
           cat /tmp/dm-java-migration.log
           exit 1
+      - name: Create interrupted Java gameplay fixture
+        env:
+          JAVA_UPGRADE_FIXTURE: 'true'
+          DATABASE_URL: jdbc:postgresql://localhost:5432/proof_java_upgrade
+          DATABASE_USER: postgres
+          DATABASE_PASSWORD: proof
+          APP_USERNAME: player
+          APP_PASSWORD: ci-only-password-long
+        run: mvn -B -Dtest=JavaUpgradeFixtureTest test
       - name: Verify migration and Flyway compatibility
         env:
           PROOF_POSTGRES: Host=localhost;Database=proof;Username=postgres;Password=proof
