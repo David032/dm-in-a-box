@@ -15,6 +15,25 @@ public class ActionQueueTests
     }
 
     [Fact]
+    public async Task RejectsInvalidCampaignSetupBeforeConnecting()
+    {
+        await using var database = NpgsqlDataSource.Create("Host=localhost;Database=unused;Username=unused");
+        var store = new CampaignStore(database);
+        await Assert.ThrowsAsync<ArgumentException>(() => store.CreateAsync("Campaign", " ", "Human", "Fighter", 10));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.CreateAsync("Campaign", "Hero", "Human", "Fighter", 0));
+    }
+
+    [Fact]
+    public void ValidatesCorrectionsAgainstCharacterAndNormalisesInventory()
+    {
+        var state = new GameState(3, 10, [], new Dictionary<string, string>(), "NOT_STARTED");
+        Assert.Equal("5", ActionQueue.CorrectionValue("hitPoints", "5", state));
+        Assert.Equal("[\"Rope\",\"Torch\"]", ActionQueue.CorrectionValue("inventory", " Rope, , Torch ", state));
+        Assert.Throws<ArgumentException>(() => ActionQueue.CorrectionValue("hitPoints", "11", state));
+        Assert.Throws<ArgumentException>(() => ActionQueue.CorrectionValue("encounterState", "INVALID", state));
+    }
+
+    [Fact]
     [Trait("Category", "Migration")]
     public async Task DuplicateClaimsFailuresRetryAndRecoveryPreserveOrder()
     {
@@ -27,15 +46,13 @@ public class ActionQueueTests
         };
         await using var database = NpgsqlDataSource.Create(settings.ConnectionString);
         await new SchemaMigrator(database).MigrateAsync();
-        await using (var setup = database.CreateCommand("""
-            INSERT INTO campaign (id, name) VALUES (@id, 'Campaign');
-            INSERT INTO character_sheet (campaign_id, name, species, class_name, level, hit_points, max_hit_points, inventory)
-            VALUES (@id, 'Hero', 'Human', 'Fighter', 1, 10, 10, '[]');
-            """))
-        {
-            setup.Parameters.AddWithValue("id", Guid.NewGuid());
-            await setup.ExecuteNonQueryAsync();
-        }
+        var store = new CampaignStore(database);
+        Assert.Null(await store.ReadAsync());
+        await store.CreateAsync("Campaign", "Hero", "Human", "Fighter", 10);
+        var initial = await store.ReadAsync();
+        Assert.NotNull(initial);
+        Assert.Equal("Hero", initial.Character.Name);
+        Assert.Single(initial.Posts);
         var queue = new ActionQueue(database);
         var first = await queue.SubmitPlayerActionAsync("first", "First action");
         Assert.Equal(first, await queue.SubmitPlayerActionAsync("first", "Different text"));
@@ -90,13 +107,42 @@ public class ActionQueueTests
             Assert.Equal("CAMPAIGN_UPDATE", reader.GetString(2));
         }
         Assert.Equal(second, (await queue.ClaimNextAsync())!.Id);
+        await queue.CompletePlayerActionAsync(second, "Next", []);
+        var correction = await queue.SubmitCorrectionAsync("correction", "hitPoints", "5", "Mistake");
+        Assert.Equal(correction, await queue.SubmitCorrectionAsync("correction", "hitPoints", "5", "Mistake"));
+        Assert.Equal(correction, (await queue.ClaimNextAsync())!.Id);
+        await queue.CompleteCorrectionAsync(correction);
+        var snapshot = await store.ReadAsync();
+        Assert.NotNull(snapshot);
+        Assert.Equal(initial.Id, snapshot.Id);
+        Assert.Equal(5, snapshot.Character.HitPoints);
+        Assert.Equal(4, snapshot.Posts.Count);
+        Assert.Single(snapshot.Corrections);
+        Assert.Contains(snapshot.Posts, post => post.ActionId == first &&
+            post.Tools.Any(tool => tool.ToolType == "CAMPAIGN_UPDATE"));
+        await using (var audit = database.CreateCommand("""
+            SELECT s.hit_points, c.old_value, c.new_value, j.tool_type, p.status
+            FROM character_correction c JOIN character_sheet s ON s.campaign_id = c.campaign_id
+            JOIN action_journal j ON j.action_id = c.action_id AND j.tool_key = 'campaign-update'
+            JOIN campaign_post p ON p.action_id = c.action_id WHERE c.action_id = @id
+            """))
+        {
+            audit.Parameters.AddWithValue("id", correction);
+            await using var auditReader = await audit.ExecuteReaderAsync();
+            Assert.True(await auditReader.ReadAsync());
+            Assert.Equal(5, auditReader.GetInt32(0));
+            Assert.Equal("7", auditReader.GetString(1));
+            Assert.Equal("5", auditReader.GetString(2));
+            Assert.Equal("PLAYER_CORRECTION", auditReader.GetString(3));
+            Assert.Equal("COMPLETED", auditReader.GetString(4));
+        }
         await using var counts = database.CreateCommand("""
             SELECT count(*), count(*) FILTER (WHERE idempotency_key = 'first')
             FROM campaign_action
             """);
         await using var countReader = await counts.ExecuteReaderAsync();
         Assert.True(await countReader.ReadAsync());
-        Assert.Equal(2L, countReader.GetInt64(0));
+        Assert.Equal(4L, countReader.GetInt64(0));
         Assert.Equal(1L, countReader.GetInt64(1));
     }
 }
