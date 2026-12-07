@@ -181,6 +181,7 @@ jobs:
           echo "Setup submitted"
           curl -s -b /tmp/dm-cookies http://127.0.0.1:18081/ > /tmp/dm-forum.html
           grep -q 'Campaign forum' /tmp/dm-forum.html
+          grep -q 'campaign worker is disabled' /tmp/dm-forum.html
           echo "Forum loaded"
           token=$(grep -m1 -oP 'name="__RequestVerificationToken" type="hidden" value="\K[^"]+' /tmp/dm-forum.html)
           for attempt in 1 2; do
