@@ -90,6 +90,12 @@ public class WebFoundationTests
         Assert.Equal(TimeSpan.FromMilliseconds(1500), WebSettings.ReadPollDelay(null));
         Assert.Equal(TimeSpan.FromSeconds(5), WebSettings.ReadTimeout("5s", TimeSpan.Zero));
         Assert.Equal(TimeSpan.FromMinutes(5), WebSettings.ReadTimeout("5m", TimeSpan.Zero));
+        Assert.Equal(TimeSpan.FromMilliseconds(500), WebSettings.ReadTimeout("500ms", TimeSpan.Zero));
+        Assert.Equal(TimeSpan.FromMilliseconds(25), WebSettings.ReadTimeout("25", TimeSpan.Zero));
+        Assert.Equal(TimeSpan.FromHours(2), WebSettings.ReadTimeout("2h", TimeSpan.Zero));
+        Assert.Equal(TimeSpan.FromMinutes(5), WebSettings.ReadTimeout("PT5M", TimeSpan.Zero));
         Assert.Throws<InvalidOperationException>(() => WebSettings.ReadTimeout("0s", TimeSpan.Zero));
+        Assert.Throws<InvalidOperationException>(() => WebSettings.ReadTimeout("30d", TimeSpan.Zero));
+        Assert.Throws<InvalidOperationException>(() => WebSettings.ReadTimeout("nonsense", TimeSpan.Zero));
     }
 }

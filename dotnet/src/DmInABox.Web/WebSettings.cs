@@ -1,4 +1,7 @@
 using Npgsql;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Xml;
 
 namespace DmInABox.Web;
 
@@ -24,17 +27,45 @@ public static class WebSettings
             throw new InvalidOperationException("Boolean settings must be true or false.");
     }
 
-    /// <summary>Parses the configured HTTP timeout in seconds or minutes.</summary>
+    /// <summary>Parses a positive Spring-style or ISO-8601 HTTP timeout.</summary>
     public static TimeSpan ReadTimeout(string? value, TimeSpan defaultValue)
     {
         if (value is null)
             return defaultValue;
-        var unit = value.EndsWith('s') ? TimeSpan.FromSeconds(1) :
-            value.EndsWith('m') ? TimeSpan.FromMinutes(1) : TimeSpan.Zero;
-        if (unit == TimeSpan.Zero || !int.TryParse(value[..^1], out var count) || count < 1 ||
-            (long)unit.TotalMilliseconds * count > int.MaxValue)
-            throw new InvalidOperationException("Ollama timeout must be a positive number followed by s or m.");
-        return unit * count;
+        var text = value.Trim();
+        var match = Regex.Match(text, @"\A(?<count>\+?[0-9]+)(?<unit>ms|s|m|h|d)?\z",
+            RegexOptions.CultureInvariant);
+        TimeSpan timeout;
+        if (match.Success && long.TryParse(match.Groups["count"].Value, NumberStyles.AllowLeadingSign,
+                CultureInfo.InvariantCulture, out var count))
+        {
+            long unit = match.Groups["unit"].Value switch
+            {
+                "" or "ms" => 1,
+                "s" => 1000,
+                "m" => 60_000,
+                "h" => 3_600_000,
+                "d" => 86_400_000,
+                _ => 0
+            };
+            if (count < 1 || unit == 0 || count > int.MaxValue / unit)
+                throw new InvalidOperationException("Ollama timeout must be between 1 ms and 2147483647 ms.");
+            timeout = TimeSpan.FromMilliseconds(count * unit);
+        }
+        else
+        {
+            try
+            {
+                timeout = XmlConvert.ToTimeSpan(text);
+            }
+            catch (Exception exception) when (exception is FormatException or OverflowException)
+            {
+                throw new InvalidOperationException("Ollama timeout must be a positive duration such as 500ms, 5s, 5m or PT5M.", exception);
+            }
+        }
+        if (timeout < TimeSpan.FromMilliseconds(1) || timeout > TimeSpan.FromMilliseconds(int.MaxValue))
+            throw new InvalidOperationException("Ollama timeout must be between 1 ms and 2147483647 ms.");
+        return timeout;
     }
 
     /// <summary>Validates the configured local HTTP port.</summary>
