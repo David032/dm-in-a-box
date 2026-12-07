@@ -48,6 +48,32 @@ Keep the backup outside the repository and protect it as campaign data. Optional
 
 Never use `docker compose down -v` unless you intend to delete the database and downloaded model volumes.
 
+### Experimental .NET database
+
+The experimental Compose file uses a different database volume. Stop its app before backing up, and keep the dump outside the repository:
+
+```powershell
+docker compose --env-file .env -f dotnet/compose.yml stop app
+docker compose --env-file .env -f dotnet/compose.yml exec -T db pg_dump -U campaign -d campaign -f /tmp/dotnet-campaign.sql
+docker compose --env-file .env -f dotnet/compose.yml cp db:/tmp/dotnet-campaign.sql .\dotnet-campaign.sql
+```
+
+To restore that experimental database, first stop its app and confirm the backup is the one you intend to restore. The following replaces the current experimental database and discards changes made since the backup:
+
+```powershell
+docker compose --env-file .env -f dotnet/compose.yml cp .\dotnet-campaign.sql db:/tmp/dotnet-campaign.sql
+docker compose --env-file .env -f dotnet/compose.yml exec -T db dropdb -U campaign --if-exists campaign
+docker compose --env-file .env -f dotnet/compose.yml exec -T db createdb -U campaign -O campaign campaign
+docker compose --env-file .env -f dotnet/compose.yml exec -T db psql -U campaign -d campaign -v ON_ERROR_STOP=1 -f /tmp/dotnet-campaign.sql
+docker compose --env-file .env -f dotnet/compose.yml start app
+```
+
+Sign in and check the character, recent posts and correction audit. A backup from a .NET-created database is not a Java rollback backup.
+
+### Preparing a future Java upgrade
+
+Stop Java and take a backup before changing applications. Verify the backup by restoring it to a separate database and checking the campaign, posts, action statuses and journal. Finish pending, failed or interrupted Java actions in Java before trying an upgrade, particularly actions whose legacy journal cannot be replayed safely. Never start the Java and .NET workers against the same database. If rollback is necessary, stop .NET and restore the verified pre-upgrade Java backup before starting Java; restoring loses changes made after that backup.
+
 ## Action failure and recovery
 
 Every accepted post is durable and ordered. A failed action remains visible and blocks later actions. After resolving the reported local issue, use **Retry this action** on that post. Retrying preserves its journaled dice and rules results. The application also requeues actions left `PROCESSING` by an application restart; completed campaign effects and the final reply are committed in one database transaction, so recovery cannot apply a committed turn twice.
