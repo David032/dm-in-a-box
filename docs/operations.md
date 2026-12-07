@@ -76,6 +76,19 @@ Sign in and check the character, recent posts and correction audit. A backup fro
 
 Stop Java and take a backup before changing applications. Verify the backup by restoring it to a separate database and checking the campaign, posts, action statuses and journal. Finish pending, failed or interrupted Java actions in Java before trying an upgrade, particularly actions whose legacy journal cannot be replayed safely. Never start the Java and .NET workers against the same database. If rollback is necessary, stop .NET and restore the verified pre-upgrade Java backup before starting Java; restoring loses changes made after that backup.
 
+For an **isolated rehearsal**, leave Java stopped and restore the verified Java SQL dump into the experimental Compose database. Stop any running experimental app first. This replaces any data already in that experimental database:
+
+```powershell
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml stop app
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml up -d --wait db
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml cp .\campaign.sql db:/tmp/java-backup.sql
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml exec -T db dropdb -U campaign --if-exists campaign
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml exec -T db createdb -U campaign -O campaign campaign
+docker compose -p dm-in-a-box-dotnet --env-file .env -f dotnet/compose.yml exec -T db psql -U campaign -d campaign -v ON_ERROR_STOP=1 -f /tmp/java-backup.sql
+```
+
+Set `CAMPAIGN_WORKER_ENABLED=false` in `.env`, start the experimental Compose app as described above, and check its character sheet, history, action statuses and journal before trying any processing. The original Java volume and verified backup must remain untouched. This rehearsal is not a supported production cutover.
+
 ## Action failure and recovery
 
 Every accepted post is durable and ordered. A failed action remains visible and blocks later actions. After resolving the reported local issue, use **Retry this action** on that post. Retrying preserves its journaled dice and rules results. The application also requeues actions left `PROCESSING` by an application restart; completed campaign effects and the final reply are committed in one database transaction, so recovery cannot apply a committed turn twice.
