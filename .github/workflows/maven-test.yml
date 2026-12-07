@@ -50,7 +50,7 @@ jobs:
         env:
           PGPASSWORD: proof
         run: |
-          for db in proof_fresh proof_java proof_unmanaged proof_bad_flyway; do
+          for db in proof_fresh proof_java proof_unmanaged proof_bad_flyway proof_queue; do
             createdb -h localhost -U postgres "$db"
           done
       - name: Create Java-managed database

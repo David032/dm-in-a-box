@@ -44,3 +44,5 @@ dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres
 PostgreSQL and real-model checks run only in CI. The proof uses manual tool invocation with automatic agent invocation disabled; it records each model decision before executing a validated dice or SRD tool and reuses committed results. CI exercises the tools against Ollama and PostgreSQL. The forum, campaign worker, migrations, deployment, cutover and rollback remain to be implemented; do not point this proof at a live campaign.
 
 The experimental Razor Pages host currently contains only sign-in and a rebuild status page. Its database configuration accepts the existing JDBC URL and separate credentials, but currently rejects JDBC URL parameters rather than silently ignoring them. It is not a playable replacement.
+
+The .NET foundation also contains an unconnected action queue with ordered submissions, retry and recovery, and atomic narrative/effect commits. Correction processing, the worker and the forum are not connected yet.

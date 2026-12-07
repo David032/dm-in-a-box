@@ -45,7 +45,7 @@ public interface IRestrictedTools
 /// <summary>Runs a manually invoked, journal-first tool loop for the rebuild proof.</summary>
 public sealed class DurableToolLoop(IDurableJournal journal, IModelDecisions model, IRestrictedTools tools)
 {
-    internal static readonly Regex Formula = new(@"^([0-9]{1,2})d([0-9]{1,4})([+-][0-9]{1,4})?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    internal static readonly Regex Formula = new(@"\A([0-9]{1,2})d([0-9]{1,4})([+-][0-9]{1,4})?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>Replays committed rounds and invokes only tools whose outcomes are not already committed.</summary>
     public async Task<string> RunAsync(Guid actionId, CancellationToken cancellationToken = default)
