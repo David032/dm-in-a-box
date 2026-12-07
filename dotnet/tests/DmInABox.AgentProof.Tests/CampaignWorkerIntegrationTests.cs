@@ -12,6 +12,59 @@ public class CampaignWorkerIntegrationTests
 {
     [Fact]
     [Trait("Category", "Migration")]
+    public async Task LegacyRollFailsWithRecoveryGuidanceWithoutCallingModel()
+    {
+        if (Environment.GetEnvironmentVariable("CI") != "true")
+            throw new InvalidOperationException("PostgreSQL integration tests must run only in CI.");
+        var settings = new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("PROOF_POSTGRES") ?? throw new InvalidOperationException("Missing PROOF_POSTGRES."))
+        {
+            Database = "proof_legacy"
+        };
+        await using var database = NpgsqlDataSource.Create(settings.ConnectionString);
+        await new SchemaMigrator(database).MigrateAsync();
+        var store = new CampaignStore(database);
+        await store.CreateAsync("Campaign", "Hero", "Human", "Fighter", 10);
+        var queue = new ActionQueue(database);
+        var action = await queue.SubmitPlayerActionAsync("legacy", "I attack.");
+        await using (var command = database.CreateCommand("""
+            INSERT INTO action_journal (action_id, tool_key, tool_type, request, result)
+            VALUES (@action, 'roll:0', 'DICE_ROLL', '1d20', '{"total":17}')
+            """))
+        {
+            command.Parameters.AddWithValue("action", action);
+            await command.ExecuteNonQueryAsync();
+        }
+        using var client = new SimpleClient();
+        var dm = new DmInABox.DungeonMaster.DungeonMaster(database, client,
+            new CampaignTools(Path.Combine(AppContext.BaseDirectory, "srd")));
+        using var worker = new CampaignWorker(queue, dm, NullLogger<CampaignWorker>.Instance, TimeSpan.FromMilliseconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            while (true)
+            {
+                var view = await store.ReadAsync(timeout.Token);
+                var post = Assert.Single(view!.Posts, post => post.ActionId == action);
+                if (post.Status == "FAILED")
+                {
+                    Assert.Contains("backup", post.FailureMessage);
+                    Assert.Contains("Java", post.FailureMessage);
+                    Assert.Equal(0, client.Calls);
+                    break;
+                }
+                await Task.Delay(50, timeout.Token);
+            }
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Migration")]
     public async Task ProcessesAnActionAndCorrectionSequentially()
     {
         if (Environment.GetEnvironmentVariable("CI") != "true")
