@@ -48,7 +48,9 @@ public static class Program
                     Timeout = readTimeout
                 };
                 IChatClient client = new OllamaApiClient(http, model);
-                return metadataLogging ? new MetadataChatClient(client, services.GetRequiredService<ILogger<MetadataChatClient>>()) : client;
+                if (metadataLogging)
+                    client = new MetadataChatClient(client, services.GetRequiredService<ILogger<MetadataChatClient>>());
+                return new RetryChatClient(client);
             });
             builder.Services.AddSingleton<DungeonMasterService>();
             builder.Services.AddSingleton<IHostedService>(services => new CampaignWorker(

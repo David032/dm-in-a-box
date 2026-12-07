@@ -16,6 +16,8 @@ The experimental .NET rebuild is not ready for production or cutover. For isolat
 
 The .NET HTTP timeout settings accept milliseconds (with `ms` or no suffix), `s`, `m`, `h`, `d`, or ISO-8601 durations, from 1 to 2,147,483,647 milliseconds. Smaller or larger values fail at startup rather than being silently changed.
 
+The .NET client retries one transient model request, including timeouts, connection failures and HTTP 408, 429 or 5xx responses. It does not retry missing-model errors or caller cancellation. Tool execution remains controlled by the durable journal.
+
 The .NET database configuration accepts the JDBC `sslmode` values `disable`, `allow`, `prefer`, `require`, `verify-ca`, and `verify-full`. Certificate trust stores can differ between Java and .NET, so verify certificate validation before migration. Other or repeated JDBC URL parameters are rejected; check their equivalents rather than dropping them.
 
 The migration foundation recognises the original Flyway V1/V2 history without modifying it, and creates a separate history on empty databases. It rejects unknown or incomplete histories. Before any eventual upgrade, stop Java and take a verified backup; never run both workers against the same campaign. A new database created by the .NET foundation is not Flyway-managed, so do not start Java against it; restore a compatible backup for rollback instead.
