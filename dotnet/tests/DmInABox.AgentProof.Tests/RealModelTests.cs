@@ -20,7 +20,7 @@ public class RealModelTests
         var exception = await Assert.ThrowsAnyAsync<Exception>(() =>
             client.GetResponseAsync([new ChatMessage(ChatRole.User, "Hello")]));
         var message = CampaignWorker.FailureMessage(exception);
-        Assert.Contains("not available in Ollama", message);
+        Assert.Contains("model may not be available in Ollama", message);
         Assert.Contains("ollama pull", message);
     }
 

@@ -1,11 +1,36 @@
 using DmInABox.Web;
 using DmInABox.AgentProof;
 using Npgsql;
+using Microsoft.Extensions.AI;
+using OllamaSharp;
+using System.Net;
 
 namespace DmInABox.AgentProof.Tests;
 
 public class WebFoundationTests
 {
+    [Fact]
+    public async Task MissingModelHttpFailureProvidesPullGuidance()
+    {
+        using var http = new HttpClient(new MissingModelHandler()) { BaseAddress = new Uri("http://localhost:11434") };
+        using IChatClient client = new OllamaApiClient(http, "missing");
+        var exception = await Assert.ThrowsAnyAsync<Exception>(() =>
+            client.GetResponseAsync([new ChatMessage(ChatRole.User, "Hello")]));
+        Assert.Equal(HttpStatusCode.NotFound, Assert.IsType<HttpRequestException>(exception).StatusCode);
+        var message = CampaignWorker.FailureMessage(exception);
+        Assert.Contains("model may not be available in Ollama", message);
+        Assert.Contains("ollama pull", message);
+    }
+
+    private sealed class MissingModelHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)
+            {
+                Content = new StringContent("""{"error":"model 'missing' not found"}""")
+            });
+    }
+
     [Fact]
     public void IncompatibleReplayProvidesSafeRecoveryInstructionsWithoutExceptionDetails()
     {

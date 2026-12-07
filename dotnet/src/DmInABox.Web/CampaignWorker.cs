@@ -1,6 +1,7 @@
 using DmInABox.Foundation;
 using DmInABox.AgentProof;
 using Microsoft.Extensions.Hosting;
+using System.Net;
 using DungeonMasterService = DmInABox.DungeonMaster.DungeonMaster;
 
 namespace DmInABox.Web;
@@ -51,6 +52,8 @@ public sealed class CampaignWorker(ActionQueue queue, DungeonMasterService dunge
         {
             if (cause is IncompatibleReplayException)
                 return "This action cannot be safely replayed. Stop .NET, restore the verified pre-upgrade backup and recover the action using Java before upgrading again.";
+            if (cause is HttpRequestException { StatusCode: HttpStatusCode.NotFound })
+                return "Ollama returned 404. Check OLLAMA_BASE_URL; the configured model may not be available in Ollama. Pull it (docker compose up ollama-pull, or ollama pull <OLLAMA_MODEL>), then retry.";
             var message = cause.Message;
             if (message.Contains("model", StringComparison.OrdinalIgnoreCase) &&
                 (message.Contains("not found", StringComparison.Ordinal) || message.Contains("404", StringComparison.Ordinal)))
