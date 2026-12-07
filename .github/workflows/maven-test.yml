@@ -22,6 +22,8 @@ jobs:
         run: dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres&Category!=Migration'
       - name: Run forum polling unit tests
         run: node --test dotnet/tests/web-polling.test.cjs
+      - name: Verify default and Java Compose safeguards
+        run: node --test dotnet/tests/compose-config.test.cjs
       - name: Build experimental .NET image
         run: docker build -f dotnet/Dockerfile -t dm-in-a-box-dotnet-ci .
       - name: Validate isolated Compose profiles

@@ -1,6 +1,10 @@
+name: dm-in-a-box-net-default
+
 services:
   app:
-    build: .
+    build:
+      context: .
+      dockerfile: dotnet/Dockerfile
     restart: unless-stopped
     environment:
       DATABASE_URL: jdbc:postgresql://db:5432/campaign
@@ -8,10 +12,13 @@ services:
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
       APP_USERNAME: ${APP_USERNAME:?Set APP_USERNAME in .env}
       APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env}
+      DOTNET_DATABASE_CONFIRMATION: ${DOTNET_DATABASE_CONFIRMATION:?Prepare the separate .NET database and set DOTNET_DATABASE_CONFIRMATION as documented}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-gemma4:e2b}
       OLLAMA_CONNECT_TIMEOUT: ${OLLAMA_CONNECT_TIMEOUT:-5s}
       OLLAMA_READ_TIMEOUT: ${OLLAMA_READ_TIMEOUT:-5m}
+      CAMPAIGN_WORKER_ENABLED: "false"
+      CAMPAIGN_WORKER_POLL_DELAY: ${CAMPAIGN_WORKER_POLL_DELAY:-1500}
       DM_AI_LOGGING_ENABLED: ${DM_AI_LOGGING_ENABLED:-false}
     ports:
       - "127.0.0.1:8080:8080"
@@ -47,7 +54,6 @@ services:
       timeout: 10s
       retries: 30
 
-  # Downloads the configured model before the app starts; a no-op when already present.
   ollama-pull:
     image: ollama/ollama:latest
     restart: "no"
@@ -60,4 +66,6 @@ services:
 
 volumes:
   campaign_data:
+    external: true
+    name: dm-in-a-box-net-default-campaign
   ollama_data:
