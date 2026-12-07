@@ -46,3 +46,5 @@ PostgreSQL and real-model checks run only in CI. The rebuild uses manual tool in
 The experimental Razor Pages host includes sign-in, campaign setup, the forum, corrections and status polling. Its database configuration accepts the existing JDBC URL and separate credentials, but currently rejects JDBC URL parameters rather than silently ignoring them.
 
 The experimental action queue supports ordered submissions, retry and recovery, atomic narrative/effect commits, and correction audit. The .NET worker is disabled by default while the rebuild is incomplete. Do not enable it against a live campaign.
+
+An experimental image can be built with `docker build -f dotnet/Dockerfile -t dm-in-a-box-dotnet .`. It is not a supported Compose deployment or upgrade path; use an isolated test database only.

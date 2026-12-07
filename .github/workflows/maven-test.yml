@@ -20,6 +20,8 @@ jobs:
           dotnet-version: '11.0.x'
       - name: Run .NET proof unit tests
         run: dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres&Category!=Migration'
+      - name: Build experimental .NET image
+        run: docker build -f dotnet/Dockerfile -t dm-in-a-box-dotnet-ci .
 
   dotnet-migrations:
     runs-on: ubuntu-latest
