@@ -13,4 +13,11 @@
     <PackageReference Include="OllamaSharp" Version="5.5.2" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="..\..\..\src\main\resources\srd\*">
+      <Link>srd\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
 </Project>

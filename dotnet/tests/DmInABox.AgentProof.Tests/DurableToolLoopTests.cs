@@ -88,12 +88,47 @@ public class DurableToolLoopTests
         Assert.Equal(0, tools.Calls);
     }
 
+    [Fact]
+    public async Task RealDiceAndRulesReplayAfterInterruption()
+    {
+        var journal = new MemoryJournal();
+        var model = new SequenceModel(new ModelStep(null, [Roll, Search]), new ModelStep("Done", []));
+        var tools = new InterruptingCampaignTools();
+        var action = Guid.NewGuid();
+        var loop = new DurableToolLoop(journal, model, tools);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => loop.RunAsync(action));
+        var roll = journal.Results[(action, "tool:0:0")];
+        Assert.Equal("Done", await loop.RunAsync(action));
+        Assert.Equal(roll, journal.Results[(action, "tool:0:0")]);
+        Assert.Equal(1, tools.Rolls);
+        Assert.Contains("source", journal.Results[(action, "tool:0:1")]);
+    }
+
+    private sealed class InterruptingCampaignTools : IRestrictedTools
+    {
+        private readonly CampaignTools tools = new(Path.Combine(AppContext.BaseDirectory, "srd"));
+        private bool interrupted;
+        public int Rolls { get; private set; }
+        public Task<string> ExecuteAsync(ToolCall call, CancellationToken ct)
+        {
+            if (call.Name == "rollDice")
+                Rolls++;
+            else if (!interrupted)
+            {
+                interrupted = true;
+                throw new InvalidOperationException("Simulated interruption.");
+            }
+            return tools.ExecuteAsync(call, ct);
+        }
+    }
+
     internal sealed class MemoryJournal : IDurableJournal
     {
         public Dictionary<(Guid, int), ModelStep> Steps { get; } = [];
         public Dictionary<(Guid, string), string> Results { get; } = [];
         public ModelStep? WinningStep { get; init; }
         public bool FailStepWrite { get; init; }
+        public Task EnsureReplaySafeAsync(Guid id, CancellationToken ct) => Task.CompletedTask;
         public Task<ModelStep?> FindStepAsync(Guid id, int round, CancellationToken ct) =>
             Task.FromResult(Steps.GetValueOrDefault((id, round)));
         public Task<ModelStep> RecordStepAsync(Guid id, int round, ModelStep step, CancellationToken ct)

@@ -92,6 +92,19 @@ jobs:
     runs-on: ubuntu-latest
     needs: unit
     timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: proof
+          POSTGRES_DB: proof
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v7
       - name: Set up Java 21
@@ -114,7 +127,15 @@ jobs:
           docker exec dm-ci-ollama ollama pull gemma4:e2b
       - name: Run real-model gameplay and tool-calling check
         run: mvn -B -Preal-model verify
+      - name: Initialise proof journal schema
+        env:
+          PGPASSWORD: proof
+        run: |
+          psql -h localhost -U postgres -d proof -v ON_ERROR_STOP=1 -f src/main/resources/db/migration/V1__create_campaign_tables.sql
+          psql -h localhost -U postgres -d proof -v ON_ERROR_STOP=1 -f src/main/resources/db/migration/V2__model_steps.sql
       - name: Run .NET real-model tool interception proof
+        env:
+          PROOF_POSTGRES: Host=localhost;Database=proof;Username=postgres;Password=proof
         run: dotnet test dotnet/DmInABox.sln --filter 'Category=RealModel'
       - name: Upload real-model test reports
         if: always()

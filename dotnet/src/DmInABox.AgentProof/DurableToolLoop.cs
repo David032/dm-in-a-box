@@ -13,6 +13,8 @@ public sealed record ToolCall(string Id, string Type, string Name, string Argume
 /// <remarks>Implementations must commit each write before returning and return the winning value on conflict.</remarks>
 public interface IDurableJournal
 {
+    /// <summary>Rejects legacy or incomplete journals that cannot be replayed safely.</summary>
+    Task EnsureReplaySafeAsync(Guid actionId, CancellationToken cancellationToken);
     /// <summary>Reads a previously committed model decision.</summary>
     Task<ModelStep?> FindStepAsync(Guid actionId, int round, CancellationToken cancellationToken);
     /// <summary>Commits a decision once, returning the committed value.</summary>
@@ -43,11 +45,12 @@ public interface IRestrictedTools
 /// <summary>Runs a manually invoked, journal-first tool loop for the rebuild proof.</summary>
 public sealed class DurableToolLoop(IDurableJournal journal, IModelDecisions model, IRestrictedTools tools)
 {
-    private static readonly Regex Formula = new(@"^(\d{1,2})d(\d{1,4})([+-]\d{1,4})?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    internal static readonly Regex Formula = new(@"^([0-9]{1,2})d([0-9]{1,4})([+-][0-9]{1,4})?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>Replays committed rounds and invokes only tools whose outcomes are not already committed.</summary>
     public async Task<string> RunAsync(Guid actionId, CancellationToken cancellationToken = default)
     {
+        await journal.EnsureReplaySafeAsync(actionId, cancellationToken);
         var history = new List<CompletedRound>();
         var rolls = 0;
         var searches = 0;
@@ -77,7 +80,7 @@ public sealed class DurableToolLoop(IDurableJournal journal, IModelDecisions mod
                     result = await tools.ExecuteAsync(call, cancellationToken);
                     result = await journal.RecordResultAsync(actionId, key,
                         call.Name == "rollDice" ? "DICE_ROLL" : "SRD_SEARCH",
-                        call.Arguments, result, cancellationToken);
+                        JournalRequest(call), result, cancellationToken);
                 }
                 results.Add(result);
             }
@@ -86,7 +89,19 @@ public sealed class DurableToolLoop(IDurableJournal journal, IModelDecisions mod
         throw new InvalidOperationException("The DM exceeded the tool-call round limit.");
     }
 
-    private static void Validate(ModelStep step, int rolls, int searches)
+    private static string JournalRequest(ToolCall call)
+    {
+        using var args = JsonDocument.Parse(call.Arguments);
+        if (call.Name == "searchRules")
+            return args.RootElement.GetProperty("query").GetString()!;
+        return JsonSerializer.Serialize(new
+        {
+            formula = args.RootElement.GetProperty("formula").GetString()!.Replace(" ", "").ToLowerInvariant(),
+            reason = args.RootElement.GetProperty("reason").GetString()
+        });
+    }
+
+    internal static void Validate(ModelStep step, int rolls, int searches)
     {
         if (step.Calls is null || step.Calls.Count > 8 || step.Text?.Length > 5000 ||
             (step.Calls.Count == 0 && string.IsNullOrWhiteSpace(step.Text)))

@@ -10,6 +10,28 @@ public sealed class PostgresJournal(NpgsqlDataSource dataSource) : IDurableJourn
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     /// <inheritdoc />
+    public async Task EnsureReplaySafeAsync(Guid actionId, CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand("""
+            SELECT EXISTS (
+                SELECT 1 FROM action_journal j
+                WHERE j.action_id = @action AND (
+                    (j.tool_key LIKE 'tool:%' AND NOT EXISTS (
+                        SELECT 1 FROM action_model_step s
+                        WHERE s.action_id = j.action_id AND s.step::text = split_part(j.tool_key, ':', 2)
+                    ))
+                    OR (j.tool_type = 'DICE_ROLL' AND j.tool_key LIKE 'roll:%' AND NOT EXISTS (
+                        SELECT 1 FROM action_model_step s WHERE s.action_id = j.action_id AND s.step = 0
+                    ))
+                )
+            )
+            """);
+        command.Parameters.AddWithValue("action", actionId);
+        if ((bool)(await command.ExecuteScalarAsync(cancellationToken))!)
+            throw new InvalidOperationException("An unfinished legacy action requires recovery using Java before migration.");
+    }
+
+    /// <inheritdoc />
     public async Task<ModelStep?> FindStepAsync(Guid actionId, int round, CancellationToken cancellationToken)
     {
         await using var command = dataSource.CreateCommand(

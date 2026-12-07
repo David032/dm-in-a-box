@@ -41,4 +41,4 @@ The `dotnet` solution is an **experimental durability proof**, not a replacement
 dotnet test dotnet/DmInABox.sln --filter 'Category!=RealModel&Category!=Postgres'
 ```
 
-PostgreSQL and real-model checks run only in CI. The proof uses manual tool invocation with automatic agent invocation disabled; it records each model decision before executing a validated tool and reuses committed results. Its real-model checks use fixture tools, not the production dice and SRD implementations. CI must verify the model and database checks before this approach can be considered proven. The forum, campaign worker, production tools, migrations, deployment, cutover and rollback remain to be implemented; do not point this proof at a live campaign.
+PostgreSQL and real-model checks run only in CI. The proof uses manual tool invocation with automatic agent invocation disabled; it records each model decision before executing a validated dice or SRD tool and reuses committed results. CI exercises the tools against Ollama and PostgreSQL. The forum, campaign worker, migrations, deployment, cutover and rollback remain to be implemented; do not point this proof at a live campaign.

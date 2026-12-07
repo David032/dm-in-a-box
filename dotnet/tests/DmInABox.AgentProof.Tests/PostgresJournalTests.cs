@@ -35,5 +35,19 @@ public class PostgresJournalTests
         Assert.Equal("first", await journal.RecordResultAsync(action, "tool:0:0", "DICE_ROLL", "{}", "first", default));
         Assert.Equal("first", await journal.RecordResultAsync(action, "tool:0:0", "DICE_ROLL", "{}", "second", default));
         Assert.Equal("first", await journal.FindResultAsync(action, "tool:0:0", default));
+        await journal.EnsureReplaySafeAsync(action, default);
+        var legacy = Guid.NewGuid();
+        await using (var setupLegacy = database.CreateCommand("""
+            INSERT INTO campaign_action (id, campaign_id, sequence, idempotency_key, kind, input, status)
+            VALUES (@action, @campaign, 2, 'legacy', 'PLAYER', 'test', 'PROCESSING');
+            INSERT INTO action_journal (action_id, tool_key, tool_type, request, result)
+            VALUES (@action, 'roll:0', 'DICE_ROLL', '{}', '{}');
+            """))
+        {
+            setupLegacy.Parameters.AddWithValue("action", legacy);
+            setupLegacy.Parameters.AddWithValue("campaign", campaign);
+            await setupLegacy.ExecuteNonQueryAsync();
+        }
+        await Assert.ThrowsAsync<InvalidOperationException>(() => journal.EnsureReplaySafeAsync(legacy, default));
     }
 }
